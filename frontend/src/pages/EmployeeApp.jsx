@@ -177,16 +177,13 @@ const EmployeeApp = ({ currentModule, setCurrentModule }) => {
     });
   })();
   const thisMonthAttendance = attendanceByMonth[5];
-  // Next public holidays. shortcut: fixed national list; move to a company holiday master when offices differ.
+  // Next company holidays, as published by HR in Leave Policy settings.
+  const [companyHolidays, setCompanyHolidays] = useState([]);
+  useEffect(() => { api.get('/leaves/settings').then(res => setCompanyHolidays(res.data?.holidays || [])).catch(() => {}); }, []);
   const upcomingHolidays = (() => {
-    const goodFriday = { 2026: '04-03', 2027: '03-26', 2028: '04-14' };
     const today = new Date().toISOString().slice(0, 10);
-    const y = new Date().getFullYear();
-    return [y, y + 1].flatMap(yr => [
-      ['Republic Day', `${yr}-01-26`], ['Good Friday', goodFriday[yr] && `${yr}-${goodFriday[yr]}`], ['Labour Day', `${yr}-05-01`],
-      ['Independence Day', `${yr}-08-15`], ['Gandhi Jayanti', `${yr}-10-02`], ['Christmas', `${yr}-12-25`]
-    ]).filter(([, d]) => d && d >= today).slice(0, 5)
-      .map(([name, d]) => ({ name, date: new Date(d + 'T00:00:00Z').toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }) }));
+    return companyHolidays.filter(h => h.date >= today).slice(0, 5)
+      .map(h => ({ name: h.name, date: new Date(h.date + 'T00:00:00Z').toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }) }));
   })();
   // Leave balance comes from the server (same rule it enforces); refreshed whenever the leave list changes.
   const [leaveBalance, setLeaveBalance] = useState(null);
@@ -2478,6 +2475,7 @@ const EmployeeApp = ({ currentModule, setCurrentModule }) => {
                     <div className="card">
                       <div className="card-title">Upcoming Holidays</div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                        {upcomingHolidays.length === 0 && <p style={{ margin: 0, fontSize: '0.85rem', color: 'hsl(var(--text-secondary))' }}>No upcoming holidays published yet.</p>}
                         {upcomingHolidays.map((h, idx) => (
                           <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.875rem', borderBottom: '1px solid hsl(var(--border))', paddingBottom: '8px' }}>
                             <span>{h.name}</span><strong style={{ color: 'hsl(var(--primary))' }}>{h.date}</strong>

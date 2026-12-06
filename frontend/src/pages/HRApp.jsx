@@ -4,6 +4,7 @@ import { DataContext } from '../context/DataContext';
 import { AuthContext } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 import { useConfirm } from '../components/ConfirmDialog';
+import LeavePolicySettings from '../components/LeavePolicySettings';
 import api from '../api';
 import { formatTimeString, formatDateString } from '../utils/dateUtils';
 import Modal from '../components/Modal';
@@ -1885,6 +1886,7 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
               </table>
             </div>
           </div>
+          <LeavePolicySettings />
         </section>
       )}
 

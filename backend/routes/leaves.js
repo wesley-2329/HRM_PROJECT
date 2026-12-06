@@ -1,24 +1,39 @@
 const express = require('express');
 const router = express.Router();
 const Leave = require('../models/Leave');
+const LeaveSettings = require('../models/LeaveSettings');
 const { protect, adminOnly } = require('../middleware/auth');
 
-// Yearly allowance per leave type. shortcut: one policy for everyone; move to a policy master when grades differ.
+// Leave types and their default yearly allowance. HR changes the numbers in Leave Policy settings.
+// shortcut: one policy for everyone; add per-grade quotas when grades differ.
 const LEAVE_QUOTA = { Casual: 12, Sick: 12, Earned: 15 };
 const DAY_MS = 24 * 60 * 60 * 1000;
 const parseDay = (s) => (/^\d{4}-\d{2}-\d{2}$/.test(s || '') ? Date.parse(s + 'T00:00:00Z') : NaN);
-const leaveDays = (start, end) => Math.round((parseDay(end) - parseDay(start)) / DAY_MS) + 1; // inclusive calendar days
+
+const getSettings = async () => (await LeaveSettings.findOne({ key: 'default' }).lean()) || new LeaveSettings().toObject();
+// Working days from start to end (inclusive): weekends and company holidays are not counted.
+const leaveDays = (start, end, settings) => {
+  const off = new Set((settings.holidays || []).map(h => h.date));
+  let n = 0;
+  for (let t = parseDay(start); t <= parseDay(end); t += DAY_MS) {
+    const d = new Date(t);
+    if (!settings.weekendDays.includes(d.getUTCDay()) && !off.has(d.toISOString().slice(0, 10))) n++;
+  }
+  return n;
+};
 const todayStr = () => new Date().toISOString().slice(0, 10);
 
 // Days used (approved) and held (pending) per type, for leaves starting in the given year.
-const getBalance = async (empId, year = new Date().getUTCFullYear()) => {
+const getBalance = async (empId, year = new Date().getUTCFullYear(), settings) => {
+  settings = settings || await getSettings();
   const leaves = await Leave.find({ empId, status: { $in: ['Approved', 'Pending'] }, start: new RegExp(`^${year}-`) });
   const balance = {};
   for (const type of Object.keys(LEAVE_QUOTA)) {
     const ofType = leaves.filter(l => l.type === type);
-    const used = ofType.filter(l => l.status === 'Approved').reduce((n, l) => n + leaveDays(l.start, l.end), 0);
-    const pending = ofType.filter(l => l.status === 'Pending').reduce((n, l) => n + leaveDays(l.start, l.end), 0);
-    balance[type] = { quota: LEAVE_QUOTA[type], used, pending, available: LEAVE_QUOTA[type] - used - pending };
+    const quota = settings.quotas?.[type] ?? LEAVE_QUOTA[type];
+    const used = ofType.filter(l => l.status === 'Approved').reduce((n, l) => n + leaveDays(l.start, l.end, settings), 0);
+    const pending = ofType.filter(l => l.status === 'Pending').reduce((n, l) => n + leaveDays(l.start, l.end, settings), 0);
+    balance[type] = { quota, used, pending, available: quota - used - pending };
   }
   return balance;
 };
@@ -29,6 +44,37 @@ router.get('/balance', protect, async (req, res, next) => {
     const empId = req.user.role === 'hr' && req.query.empId ? req.query.empId : req.user.id;
     const year = Number(req.query.year) || new Date().getUTCFullYear();
     res.json({ empId, year, balance: await getBalance(empId, year) });
+  } catch (error) { next(error); }
+});
+
+// @route   GET /api/leaves/settings   (everyone: the holiday list and quotas are company information)
+router.get('/settings', protect, async (req, res, next) => {
+  try { res.json(await getSettings()); } catch (error) { next(error); }
+});
+
+// @route   PUT /api/leaves/settings   (HR) — quotas, weekend days and the holiday list
+router.put('/settings', protect, adminOnly, async (req, res, next) => {
+  try {
+    const { quotas = {}, weekendDays = [], holidays = [] } = req.body || {};
+    const clean = { quotas: {}, weekendDays: [], holidays: [], updatedBy: req.user.id };
+    for (const type of Object.keys(LEAVE_QUOTA)) {
+      const n = Number(quotas[type]);
+      if (!Number.isInteger(n) || n < 0 || n > 365) return res.status(400).json({ message: `${type} leave quota must be a whole number from 0 to 365.` });
+      clean.quotas[type] = n;
+    }
+    if (!Array.isArray(weekendDays) || weekendDays.some(d => !Number.isInteger(d) || d < 0 || d > 6)) return res.status(400).json({ message: 'Weekend days must be numbers 0 (Sunday) to 6 (Saturday).' });
+    clean.weekendDays = [...new Set(weekendDays)];
+    if (clean.weekendDays.length > 5) return res.status(400).json({ message: 'At least two working days per week are needed.' });
+    if (!Array.isArray(holidays)) return res.status(400).json({ message: 'Holidays must be a list.' });
+    const seen = new Set();
+    for (const h of holidays) {
+      const date = String(h?.date || ''); const name = String(h?.name || '').trim();
+      if (isNaN(parseDay(date)) || !name || name.length > 80) return res.status(400).json({ message: 'Each holiday needs a valid date and a name (up to 80 characters).' });
+      if (seen.has(date)) return res.status(400).json({ message: `${date} is listed twice.` });
+      seen.add(date); clean.holidays.push({ date, name });
+    }
+    clean.holidays.sort((a, b) => a.date.localeCompare(b.date));
+    res.json(await LeaveSettings.findOneAndUpdate({ key: 'default' }, { $set: clean }, { upsert: true, new: true, runValidators: true }).lean());
   } catch (error) { next(error); }
 });
 
@@ -64,8 +110,10 @@ router.post('/', protect, async (req, res, next) => {
     if (overlap) {
       return res.status(400).json({ message: `These dates overlap your ${overlap.status.toLowerCase()} leave from ${overlap.start} to ${overlap.end}.` });
     }
-    const days = leaveDays(start, end);
-    const bal = (await getBalance(req.user.id, Number(start.slice(0, 4))))[type];
+    const settings = await getSettings();
+    const days = leaveDays(start, end, settings);
+    if (days === 0) return res.status(400).json({ message: 'These dates are all weekends or holidays, so no leave is needed.' });
+    const bal = (await getBalance(req.user.id, Number(start.slice(0, 4)), settings))[type];
     if (days > bal.available) {
       return res.status(400).json({ message: `Not enough ${type} leave: ${days} day(s) requested, ${Math.max(0, bal.available)} available.` });
     }

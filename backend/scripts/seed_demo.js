@@ -127,6 +127,13 @@ async function seedDemoData({ hrPassword, employeePassword }) {
     ['EMP-0007', 'Casual', 5, 5, 'Personal work', 'Pending'],
     ['EMP-0012', 'Sick', 2, 3, 'Planned minor surgery', 'Pending']
   ];
+  // Company holidays for this year and next (national holidays; Good Friday moves each year)
+  const goodFriday = { 2026: '04-03', 2027: '03-26', 2028: '04-14' };
+  const thisYear = new Date().getUTCFullYear();
+  await require('../models/LeaveSettings').create({ holidays: [thisYear, thisYear + 1].flatMap(y => [
+    ['Republic Day', `${y}-01-26`], ['Good Friday', goodFriday[y] && `${y}-${goodFriday[y]}`], ['Labour Day', `${y}-05-01`],
+    ['Independence Day', `${y}-08-15`], ['Gandhi Jayanti', `${y}-10-02`], ['Christmas', `${y}-12-25`]
+  ]).filter(([, date]) => date).map(([name, date]) => ({ name, date })) });
   const onLeave = new Set();
   for (const [empId, type, from, to, reason, status] of leaves) {
     await Leave.create({ empId, empName: nameOf[empId], type, start: daysFromToday(from), end: daysFromToday(to), reason, status });

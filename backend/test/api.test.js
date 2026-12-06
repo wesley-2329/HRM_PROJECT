@@ -175,7 +175,7 @@ test('leave rules: dates, overlap, balance, cancel, revoke', async () => {
   const d = (m, day) => `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 
   assert.strictEqual((await call('POST', '/api/leaves', other, { type: 'Casual', start: d(3, 5), end: d(3, 4), reason: 'x' })).status, 400, 'end before start');
-  assert.strictEqual((await call('POST', '/api/leaves', other, { type: 'Casual', start: d(3, 1), end: d(3, 13), reason: 'x' })).status, 400, '13 days > 12 casual');
+  assert.strictEqual((await call('POST', '/api/leaves', other, { type: 'Casual', start: d(3, 1), end: d(3, 31), reason: 'x' })).status, 400, 'a month of working days > 12 casual');
 
   const a = await call('POST', '/api/leaves', other, { type: 'Casual', start: d(3, 2), end: d(3, 4), reason: 'Trip' });
   assert.strictEqual(a.status, 201);
@@ -622,4 +622,36 @@ test('org history lists: employees see only their own records, HR sees all', asy
     const all = await call('GET', '/api/org/designation-history', hr);
     assert.ok(all.data.filter(x => /^T-/.test(x.employeeId)).length >= 2);
   } finally { await D.deleteMany({ employeeId: /^T-/ }); }
+});
+
+test('leave policy: HR sets quotas, weekends and holidays; leave days skip them; employees cannot change it', async () => {
+  const LeaveSettings = require('../models/LeaveSettings');
+  const y = new Date().getUTCFullYear() + 1;
+  // find a Monday in June next year so the expected counts are exact
+  let mon = new Date(Date.UTC(y, 5, 1)); while (mon.getUTCDay() !== 1) mon = new Date(mon.getTime() + 864e5);
+  const day = (offset) => new Date(mon.getTime() + offset * 864e5).toISOString().slice(0, 10);
+  try {
+    const policy = { quotas: { Casual: 5, Sick: 12, Earned: 15 }, weekendDays: [0, 6], holidays: [{ date: day(2), name: 'T-Holiday' }] };
+    assert.strictEqual((await call('PUT', '/api/leaves/settings', emp, policy)).status, 403, 'employee cannot edit');
+    assert.strictEqual((await call('PUT', '/api/leaves/settings', hr, { ...policy, quotas: { Casual: -1, Sick: 1, Earned: 1 } })).status, 400);
+    assert.strictEqual((await call('PUT', '/api/leaves/settings', hr, { ...policy, holidays: [{ date: 'x', name: '' }] })).status, 400);
+    assert.strictEqual((await call('PUT', '/api/leaves/settings', hr, policy)).status, 200);
+    const seen = await call('GET', '/api/leaves/settings', emp);
+    assert.strictEqual(seen.data.holidays[0].name, 'T-Holiday', 'employees can read the holiday list');
+
+    // Mon..Sun = 7 calendar days; minus Sat, Sun and the Wednesday holiday = 4 working days
+    const a = await call('POST', '/api/leaves', other, { type: 'Casual', start: day(0), end: day(6), reason: 'T-policy' });
+    assert.strictEqual(a.status, 201, JSON.stringify(a.data));
+    const bal = await call('GET', `/api/leaves/balance?year=${y}`, other);
+    assert.deepStrictEqual([bal.data.balance.Casual.quota, bal.data.balance.Casual.pending, bal.data.balance.Casual.available], [5, 4, 1]);
+    // only a weekend: nothing to take
+    const wk = await call('POST', '/api/leaves', other, { type: 'Sick', start: day(12), end: day(13), reason: 'T-policy' });
+    assert.strictEqual(wk.status, 400);
+    assert.match(wk.data.message, /weekends or holidays/);
+    // 2 more casual working days would exceed the quota of 5
+    assert.strictEqual((await call('POST', '/api/leaves', other, { type: 'Casual', start: day(7), end: day(8), reason: 'T-policy' })).status, 400);
+  } finally {
+    await LeaveSettings.deleteMany({});
+    await Leave.deleteMany({ reason: 'T-policy' });
+  }
 });
