@@ -54,10 +54,12 @@ app.use(express.json());
 // Offline handling: while the DB is down, API calls answer 503 with X-Data-Source: fallback,
 // which drives the frontend offline banner. No client-supplied state is ever applied.
 app.use(async (req, res, next) => {
-  if (mongoose.connection.readyState !== 1) {
-    try {
-      await connectDB();
-    } catch (e) {}
+  // Bug 077/065: a cold start or a dropped Atlas link usually recovers within a few seconds,
+  // so keep trying for up to 4 s instead of failing the request (e.g. a leave submit) with 503 at once.
+  const deadline = Date.now() + 4000;
+  while (mongoose.connection.readyState !== 1 && Date.now() < deadline) {
+    try { await connectDB(); } catch (e) {}
+    if (mongoose.connection.readyState !== 1) await new Promise(r => setTimeout(r, 300));
   }
 
   res.setHeader('Access-Control-Expose-Headers', 'X-Data-Source');

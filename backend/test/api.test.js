@@ -578,3 +578,11 @@ test('performance lists: employees see their own records, managers also their re
     assert.ok(r.data.every(x => x.employeeId === 'T-OTHER'), `${path} leaked ${r.data.map(x => x.employeeId)}`);
   }
 });
+
+test('a request that arrives while the database link is down waits for the reconnect instead of 503 (Bug 077)', async () => {
+  await mongoose.connection.close();
+  assert.notStrictEqual(mongoose.connection.readyState, 1);
+  const r = await call('GET', '/api/leaves', emp);
+  assert.strictEqual(r.status, 200, JSON.stringify(r.data));
+  assert.strictEqual(mongoose.connection.readyState, 1);
+});
