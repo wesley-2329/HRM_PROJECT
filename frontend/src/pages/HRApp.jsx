@@ -881,15 +881,21 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
   };
 
   // Leave approvals
+  // Returns true when the server saved the decision. Always reloads, so a leave someone else
+  // already decided (409) also drops out of Pending Tasks.
   const handleUpdateLeaveStatus = async (id, status) => {
     try {
       await api.put(`/leaves/${id}`, { status });
       showToast(`Leave request ${status.toLowerCase()}.`, 'success');
-      fetchLeaves();
+      return true;
     } catch (err) {
       showToast(err.response?.data?.message || 'Error updating leave', 'error');
+      return false;
+    } finally {
+      fetchLeaves();
     }
   };
+  const [approvingTask, setApprovingTask] = useState(false);
 
   const handleRevokeLeave = async (id, who) => {
     if (!(await confirm({ title: 'Revoke leave', danger: false, confirmText: 'Yes, Revoke', message: <>Revoke the approved leave of <strong>{who || 'this employee'}</strong>? The employee will be notified and the days returned to their balance.</> }))) return;
@@ -2901,10 +2907,14 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
           </div>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '8px' }}>
             <button className="btn btn-secondary" onClick={() => setReviewingTaskItem(null)}>Close</button>
-            <button className="btn btn-primary" onClick={() => {
-              showToast(`Leave request for ${reviewingTaskItem.empName} approved successfully.`, 'success');
+            <button className="btn btn-primary" disabled={approvingTask} onClick={async () => {
+              // Bug 079: really approve on the server (this used to show a toast only)
+              if (approvingTask) return;
+              setApprovingTask(true);
+              await handleUpdateLeaveStatus(reviewingTaskItem._id, 'Approved');
+              setApprovingTask(false);
               setReviewingTaskItem(null);
-            }}>Approve Leave</button>
+            }}>{approvingTask ? <><i className="fa-solid fa-spinner fa-spin"></i> Approving…</> : 'Approve Leave'}</button>
           </div>
         </div>
       )}

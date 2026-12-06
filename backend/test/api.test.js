@@ -193,7 +193,7 @@ test('leave rules: dates, overlap, balance, cancel, revoke', async () => {
   // approve then revoke a future leave
   const b = await call('POST', '/api/leaves', other, { type: 'Earned', start: d(5, 10), end: d(5, 12), reason: 'Wedding' });
   assert.strictEqual((await call('PUT', `/api/leaves/${b.data._id}`, hr, { status: 'Approved' })).status, 200);
-  assert.strictEqual((await call('PUT', `/api/leaves/${b.data._id}`, hr, { status: 'Rejected' })).status, 400, 'no re-decision');
+  assert.strictEqual((await call('PUT', `/api/leaves/${b.data._id}`, hr, { status: 'Rejected' })).status, 409, 'no re-decision');
   assert.strictEqual((await call('PUT', `/api/leaves/${b.data._id}/revoke`, emp)).status, 403);
   const rv = await call('PUT', `/api/leaves/${b.data._id}/revoke`, hr);
   assert.strictEqual(rv.status, 200);
@@ -585,4 +585,15 @@ test('a request that arrives while the database link is down waits for the recon
   const r = await call('GET', '/api/leaves', emp);
   assert.strictEqual(r.status, 200, JSON.stringify(r.data));
   assert.strictEqual(mongoose.connection.readyState, 1);
+});
+
+test('leave: two simultaneous approvals -> one succeeds, the other gets 409; one notification (Bug 079)', async () => {
+  const Notification = require('../models/Notification');
+  const applied = await call('POST', '/api/leaves', other, { type: 'Casual', start: '2026-12-21', end: '2026-12-21', reason: 'T-079' });
+  assert.strictEqual(applied.status, 201, JSON.stringify(applied.data));
+  const before = await Notification.countDocuments({ empId: 'T-OTHER', title: 'Leave request Approved' });
+  const both = await Promise.all([1, 2].map(() => call('PUT', `/api/leaves/${applied.data._id}`, hr, { status: 'Approved' })));
+  assert.deepStrictEqual(both.map(r => r.status).sort(), [200, 409]);
+  assert.strictEqual(await Notification.countDocuments({ empId: 'T-OTHER', title: 'Leave request Approved' }), before + 1);
+  assert.strictEqual((await call('PUT', `/api/leaves/${applied.data._id}`, hr, { status: 'Rejected' })).status, 409, 'decided leave cannot be changed');
 });

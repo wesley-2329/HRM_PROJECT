@@ -218,16 +218,13 @@ router.put('/:id', protect, adminOnly, async (req, res, next) => {
   }
 
   try {
-    const leave = await Leave.findById(req.params.id);
+    // Bug 079: one atomic step, so two clicks or two HR users can never both decide the same leave
+    const leave = await Leave.findOneAndUpdate({ _id: req.params.id, status: 'Pending' }, { $set: { status } }, { new: true });
     if (!leave) {
-      return res.status(404).json({ message: 'Leave request not found' });
+      const existing = await Leave.findById(req.params.id);
+      if (!existing) return res.status(404).json({ message: 'Leave request not found' });
+      return res.status(409).json({ message: `This leave is already ${existing.status.toLowerCase()}.` });
     }
-    if (leave.status !== 'Pending') {
-      return res.status(400).json({ message: `This leave is already ${leave.status.toLowerCase()}.` });
-    }
-
-    leave.status = status;
-    await leave.save();
 
     // Create notification for employee
     const Notification = require('../models/Notification');
