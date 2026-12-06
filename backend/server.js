@@ -120,6 +120,7 @@ app.use('/api/employees', employeesRoute.default || employeesRoute);
 
 const leavesRoute = require('./routes/leaves');
 app.use('/api/leaves', leavesRoute.default || leavesRoute);
+app.use('/api/reports', require('./routes/reports'));
 
 const tasksRoute = require('./routes/tasks');
 app.use('/api/tasks', tasksRoute.default || tasksRoute);

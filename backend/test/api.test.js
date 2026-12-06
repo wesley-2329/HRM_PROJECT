@@ -655,3 +655,21 @@ test('leave policy: HR sets quotas, weekends and holidays; leave days skip them;
     await Leave.deleteMany({ reason: 'T-policy' });
   }
 });
+
+test('reports export: HR gets CSV files; employees are refused; dates validated; formulas neutralised', async () => {
+  assert.strictEqual((await call('GET', '/api/reports/export/employees', emp)).status, 403);
+  assert.strictEqual((await call('GET', '/api/reports/export/leave?from=2026-02-01&to=2026-01-01', hr)).status, 400);
+  assert.strictEqual((await call('GET', '/api/reports/export/attendance', hr)).status, 400);
+  assert.strictEqual((await call('GET', '/api/reports/export/nope', hr)).status, 404);
+  const list = await call('GET', '/api/reports/export/employees', hr);
+  assert.strictEqual(list.status, 200);
+  assert.match(list.headers.get('content-type'), /text\/csv/);
+  assert.match(list.headers.get('content-disposition'), /attachment; filename="employees_/);
+  assert.ok(list.data.includes('T-OTHER'), 'test employee listed');
+  assert.ok(!/password/i.test(list.data), 'no password column');
+  const head = await call('GET', '/api/reports/export/headcount', hr);
+  assert.match(head.data, /All departments/);
+  const { toCsv } = require('../routes/reports');
+  assert.strictEqual(toCsv(['p'], [['+91 90000 00001'], ['-5'], ['+cmd|x']]), "﻿p\r\n+91 90000 00001\r\n-5\r\n'+cmd|x\r\n", 'phones stay readable; formula-like text is neutralised');
+  assert.strictEqual(toCsv(['a'], [['=HYPERLINK("x")'], ['Smith, J']]), '﻿a\r\n"\'=HYPERLINK(""x"")"\r\n"Smith, J"\r\n');
+});

@@ -5,6 +5,7 @@ import { AuthContext } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 import { useConfirm } from '../components/ConfirmDialog';
 import LeavePolicySettings from '../components/LeavePolicySettings';
+import ReportsExport from '../components/ReportsExport';
 import api from '../api';
 import { formatTimeString, formatDateString } from '../utils/dateUtils';
 import Modal from '../components/Modal';
@@ -1979,6 +1980,7 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
       {currentModule === 'reports-analytics' && (
         <section id="hr-mod-reports-analytics" className="hr-module">
           <div className="dashboard-layout">
+            <ReportsExport />
             <div className="card" style={FEATURES.payroll ? undefined : { gridColumn: '1 / -1' }}>
               <div className="card-title">Headcount by Department</div>
               <div className="chart-container">
