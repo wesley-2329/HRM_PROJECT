@@ -131,9 +131,12 @@ export const AddEmployeeModal = ({ active, onClose, onSubmit, employee }) => {
     setEmgPhone(numeric);
   };
 
+  // Bug 081: a designation is a job title, so it must contain at least one letter
+  const roleError = role.trim() && !/[A-Za-z]/.test(role) ? 'Designation must contain letters and cannot be numbers only' : '';
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (submittingRef.current) return;
+    if (roleError || submittingRef.current) return;
     submittingRef.current = true;
     setSubmitting(true);
     try {
@@ -186,7 +189,10 @@ export const AddEmployeeModal = ({ active, onClose, onSubmit, employee }) => {
           </div>
           <div className="form-group">
             <label>Designation Role</label>
-            <input type="text" className="form-control" value={role} onChange={(e) => setRole(e.target.value)} required />
+            <input type="text" className="form-control" value={role} onChange={(e) => setRole(e.target.value)} required
+              aria-invalid={!!roleError} aria-describedby={roleError ? 'emp-role-error' : undefined}
+              style={roleError ? { borderColor: 'hsl(var(--danger))' } : undefined} />
+            {roleError && <div id="emp-role-error" role="alert" style={{ color: 'hsl(var(--danger))', fontSize: '0.75rem', marginTop: '4px' }}>{roleError}</div>}
           </div>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
@@ -270,7 +276,7 @@ export const AddEmployeeModal = ({ active, onClose, onSubmit, employee }) => {
           type="submit" 
           className="btn btn-primary" 
           style={{ width: '100%', marginTop: '16px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
-          disabled={submitting}
+          disabled={submitting || !!roleError}
         >
           {submitting ? (
             <>

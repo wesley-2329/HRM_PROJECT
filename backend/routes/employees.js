@@ -64,8 +64,13 @@ router.get('/:id', protect, async (req, res, next) => {
 // @route   POST /api/employees
 // @desc    Add employee manually
 // @access  Private/HR only
+// Bug 081: designation (stored in `role`) is a job title and must contain letters
+const hasLetters = (v) => /[A-Za-z]/.test(String(v || ''));
+const DESIGNATION_MSG = 'Designation must contain letters and cannot be numbers only';
+
 router.post('/', protect, adminOnly, async (req, res, next) => {
   const { name, email, dept, role, aadhaar, phone, joined, gender, address, emergency, parentStatus } = req.body;
+  if (role !== undefined && !hasLetters(role)) return res.status(400).json({ message: DESIGNATION_MSG });
 
   try {
     const cleanPhone = (phone || '').replace(/\D/g, '');
@@ -150,6 +155,7 @@ router.put('/:id', protect, async (req, res, next) => {
     const setPayload = {};
 
     if (isHr) {
+      if (req.body.role !== undefined && !hasLetters(req.body.role)) return res.status(400).json({ message: DESIGNATION_MSG });
       if (req.body.name !== undefined) setPayload.name = req.body.name;
       if (req.body.email !== undefined) setPayload.email = req.body.email;
       if (req.body.dept !== undefined) setPayload.dept = req.body.dept;

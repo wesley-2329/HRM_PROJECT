@@ -597,3 +597,13 @@ test('leave: two simultaneous approvals -> one succeeds, the other gets 409; one
   assert.strictEqual(await Notification.countDocuments({ empId: 'T-OTHER', title: 'Leave request Approved' }), before + 1);
   assert.strictEqual((await call('PUT', `/api/leaves/${applied.data._id}`, hr, { status: 'Rejected' })).status, 409, 'decided leave cannot be changed');
 });
+
+test('employee designation must contain letters, on create and on update (Bug 081)', async () => {
+  const bad = await call('PUT', '/api/employees/T-OTHER', hr, { role: '987623450755' });
+  assert.strictEqual(bad.status, 400);
+  assert.match(bad.data.message, /must contain letters/);
+  assert.strictEqual((await Employee.findOne({ id: 'T-OTHER' })).role, 'employee', 'not saved');
+  const create = await call('POST', '/api/employees', hr, { name: 'T-081', email: 't-081@test.local', dept: 'Engineering', role: '12345', joined: '2024-01-01' });
+  assert.strictEqual(create.status, 400);
+  assert.strictEqual(await Employee.countDocuments({ email: 't-081@test.local' }), 0);
+});
