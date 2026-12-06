@@ -673,3 +673,27 @@ test('reports export: HR gets CSV files; employees are refused; dates validated;
   assert.strictEqual(toCsv(['p'], [['+91 90000 00001'], ['-5'], ['+cmd|x']]), "﻿p\r\n+91 90000 00001\r\n-5\r\n'+cmd|x\r\n", 'phones stay readable; formula-like text is neutralised');
   assert.strictEqual(toCsv(['a'], [['=HYPERLINK("x")'], ['Smith, J']]), '﻿a\r\n"\'=HYPERLINK(""x"")"\r\n"Smith, J"\r\n');
 });
+
+test('unexpected server errors: user gets an error ID, not internal details; one structured log line with that ID', async () => {
+  const realFind = Leave.find, realLog = console.error;
+  const logged = [];
+  Leave.find = () => { throw new Error('internal detail: secret-ish text'); };
+  console.error = (line) => logged.push(String(line));
+  try {
+    const r = await call('GET', '/api/leaves?email=someone@example.com', emp);
+    assert.strictEqual(r.status, 500);
+    assert.match(r.data.errorId, /^[0-9a-f]{8}$/);
+    assert.ok(!JSON.stringify(r.data).includes('secret-ish'), 'internal message not sent to the user');
+    const line = JSON.parse(logged.find(l => l.includes(r.data.errorId)));
+    assert.deepStrictEqual([line.status, line.method, line.path, line.user], [500, 'GET', '/api/leaves', 'T-EMP']);
+    assert.ok(!logged.join(' ').includes('someone@example.com'), 'query string not logged');
+  } finally {
+    Leave.find = realFind; console.error = realLog;
+  }
+});
+
+test('health: strict mode answers 200 when the database is connected (for uptime monitors)', async () => {
+  const r = await call('GET', '/api/health?strict=1');
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.data.database, 'connected');
+});

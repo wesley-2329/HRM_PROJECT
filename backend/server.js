@@ -230,7 +230,8 @@ app.get('/api/health', async (req, res) => {
   const status = mongoose.connection.readyState === 1 ? 'live' : 'fallback';
   res.setHeader('X-Data-Source', status);
   res.setHeader('Access-Control-Expose-Headers', 'X-Data-Source');
-  return res.status(200).json({
+  // ?strict=1 is for uptime monitors: 503 when the database is unreachable. The app itself always gets 200.
+  return res.status(req.query.strict && mongoose.connection.readyState !== 1 ? 503 : 200).json({
     status: 'ok',
     database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
     dataSource: status,
@@ -260,6 +261,15 @@ if (process.env.NODE_ENV === 'production') {
 }
 
 // Unified Global Error Handling Middleware for DB Connection Failures & Fallback Behavior
+// One log line per server error, searchable by errorId. Never logs the body, query string, headers or tokens.
+const logServerError = (req, err, status) => {
+  const errorId = require('crypto').randomBytes(4).toString('hex');
+  const where = String(err.stack || '').split('\n').find(l => l.includes('/backend/') && !l.includes('node_modules')) || '';
+  console.error(JSON.stringify({ level: 'error', errorId, status, method: req.method, path: req.path, user: req.user?.id || null,
+    error: err.name || 'Error', message: String(err.message || '').slice(0, 300), at: where.trim().slice(0, 200), time: new Date().toISOString() }));
+  return errorId;
+};
+
 app.use((err, req, res, next) => {
   // Pass through E11000 duplicate key error and business/status errors (e.g. 400, 401, 404, 409)
   if (err.code === 11000 || (err.status && err.status < 500) || err.name === 'ValidationError' || err.name === 'CastError' || err.name === 'MulterError') {
@@ -281,6 +291,7 @@ app.use((err, req, res, next) => {
                     ));
 
   if (isDBDisconnected || isDBError) {
+    logServerError(req, err, 503);
     res.setHeader('X-Data-Source', 'fallback');
     res.setHeader('Access-Control-Expose-Headers', 'X-Data-Source');
 
@@ -292,8 +303,10 @@ app.use((err, req, res, next) => {
     });
   }
 
-  console.error('[Unhandled Server Error]:', err.stack || err);
-  res.status(err.status || 500).json({ message: err.message || 'Server error occurred' });
+  const status = err.status || 500;
+  const errorId = logServerError(req, err, status);
+  // Internal error text can reveal code or data, so the user gets a reference instead.
+  res.status(status).json({ message: `Something went wrong on our side. Please try again; if it keeps happening, quote error ID ${errorId}.`, errorId });
 });
 
 const PORT = process.env.PORT || 5001;
