@@ -607,3 +607,19 @@ test('employee designation must contain letters, on create and on update (Bug 08
   assert.strictEqual(create.status, 400);
   assert.strictEqual(await Employee.countDocuments({ email: 't-081@test.local' }), 0);
 });
+
+test('org history lists: employees see only their own records, HR sees all', async () => {
+  const D = require('../models/DesignationHistory');
+  await D.create([{ employeeId: 'T-EMP', employeeName: 'T-EMP', oldDesignation: 'A', newDesignation: 'B' }, { employeeId: 'T-OTHER', employeeName: 'T-OTHER', oldDesignation: 'A', newDesignation: 'C' }]);
+  try {
+    for (const path of ['/api/org/designation-history', '/api/org/transfer-history', '/api/org/reporting-history']) {
+      const r = await call('GET', path, emp);
+      assert.strictEqual(r.status, 200, path);
+      assert.ok(r.data.every(x => x.employeeId === 'T-EMP'), `${path} leaks other employees`);
+    }
+    const mine = await call('GET', '/api/org/designation-history', emp);
+    assert.strictEqual(mine.data.length, 1);
+    const all = await call('GET', '/api/org/designation-history', hr);
+    assert.ok(all.data.filter(x => /^T-/.test(x.employeeId)).length >= 2);
+  } finally { await D.deleteMany({ employeeId: /^T-/ }); }
+});

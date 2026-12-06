@@ -906,9 +906,11 @@ router.put('/designation-transfer', protect, adminOnly, async (req, res, next) =
 });
 
 // ================= 12. History Records Fetching =================
+// Rule: employees see only their own history; HR sees everyone's.
+const historyScope = (req) => (req.user.role === 'hr' ? {} : { employeeId: req.user.id });
 router.get('/reporting-history', protect, async (req, res, next) => {
   try {
-    const list = await EmployeeReportingHistory.find({}).sort({ createdAt: -1 });
+    const list = await EmployeeReportingHistory.find(historyScope(req)).sort({ createdAt: -1 });
     res.json(list || []);
   } catch (err) {
     console.error('Error fetching reporting history:', err.message);
@@ -918,14 +920,14 @@ router.get('/reporting-history', protect, async (req, res, next) => {
 
 router.get('/transfer-history', protect, async (req, res, next) => {
   try {
-    const list = await DepartmentTransferHistory.find({}).sort({ createdAt: -1 });
+    const list = await DepartmentTransferHistory.find(historyScope(req)).sort({ createdAt: -1 });
     res.json(list);
   } catch (err) { next(err); }
 });
 
 router.get('/designation-history', protect, async (req, res, next) => {
   try {
-    const list = await DesignationHistory.find({}).sort({ createdAt: -1 });
+    const list = await DesignationHistory.find(historyScope(req)).sort({ createdAt: -1 });
     res.json(list);
   } catch (err) { next(err); }
 });
