@@ -697,3 +697,39 @@ test('health: strict mode answers 200 when the database is connected (for uptime
   assert.strictEqual(r.status, 200);
   assert.strictEqual(r.data.database, 'connected');
 });
+
+test('bulk import: preview validates every row, saves only valid new rows, skips duplicates, sets opening leave (B1)', async () => {
+  const row = (n, extra = {}) => ({ name: `T-IMP ${n}`, email: `t-imp${n}@test.local`, phone: '98765 43210', aadhaar: '1234 5678 9012', department: 'Engineering', designation: 'Developer', joined: '2025-01-15', gender: 'Female', ...extra });
+  const rows = [
+    row(1, { casual_used: '3' }),
+    row(2),
+    row(3, { phone: '123' }),                     // bad phone
+    row(4, { designation: 'hr' }),                // would grant HR access
+    row(1),                                       // same email again in the file
+    row(5, { email: 't-emp@test.local' })         // already an employee
+  ];
+  try {
+    assert.strictEqual((await call('POST', '/api/employees/import', emp, { rows })).status, 403, 'HR only');
+    const preview = await call('POST', '/api/employees/import', hr, { rows, dryRun: true });
+    assert.strictEqual(preview.status, 200);
+    assert.deepStrictEqual(preview.data.summary, { total: 6, ok: 2, duplicates: 2, errors: 2 });
+    assert.deepStrictEqual(preview.data.results.map(r => r.status), ['ok', 'ok', 'error', 'error', 'duplicate', 'duplicate']);
+    assert.match(preview.data.results[2].message, /phone/);
+    assert.strictEqual(await Employee.countDocuments({ email: /^t-imp/ }), 0, 'preview saves nothing');
+
+    const done = await call('POST', '/api/employees/import', hr, { rows, dryRun: false });
+    assert.strictEqual(done.status, 201);
+    assert.strictEqual(done.data.created.length, 2);
+    assert.ok(done.data.created.every(c => c.tempPassword && c.id.startsWith('EMP-')));
+    const saved = await Employee.findOne({ email: 't-imp1@test.local' });
+    assert.strictEqual(saved.role, 'Developer');
+    assert.notStrictEqual(saved.password, done.data.created[0].tempPassword, 'password stored hashed');
+    const tok = await login('t-imp1@test.local', done.data.created[0].tempPassword);
+    assert.ok(tok, 'imported employee can log in with the one-time password');
+    const bal = await call('GET', '/api/leaves/balance', tok);
+    assert.strictEqual(bal.data.balance.Casual.used, 3, 'opening leave counted');
+    assert.strictEqual(await Employee.countDocuments({ email: /^t-imp/ }), 2);
+  } finally {
+    await Employee.deleteMany({ email: /^t-imp/ });
+  }
+});

@@ -189,6 +189,13 @@ const EmployeeSchema = new mongoose.Schema({
     type: String,
     enum: ['Under Probation', 'Review Pending', 'Confirmed', 'Extended', 'Separated', 'N/A'],
     default: 'Under Probation'
+  },
+  // Leave days already taken in `year` before the company started using HR Orbit (set by bulk import)
+  openingLeaveUsed: {
+    year: { type: Number },
+    Casual: { type: Number, default: 0, min: 0 },
+    Sick: { type: Number, default: 0, min: 0 },
+    Earned: { type: Number, default: 0, min: 0 }
   }
 }, { timestamps: true, id: false });
 

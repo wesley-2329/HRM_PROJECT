@@ -68,6 +68,86 @@ router.get('/:id', protect, async (req, res, next) => {
 const hasLetters = (v) => /[A-Za-z]/.test(String(v || ''));
 const DESIGNATION_MSG = 'Designation must contain letters and cannot be numbers only';
 
+const nextEmpId = async () => {
+  let suffix = (await Employee.countDocuments()) + 1;
+  while (await Employee.exists({ id: `EMP-${1000 + suffix}` })) suffix++;
+  return `EMP-${1000 + suffix}`;
+};
+// One-time random password, shown to HR once; never a shared default.
+const newTempPassword = () => require('crypto').randomBytes(9).toString('base64url');
+
+// Bulk import. Row fields (all text, as read from the CSV template):
+// name, email, phone, aadhaar, department, designation, joined (YYYY-MM-DD), gender,
+// casual_used, sick_used, earned_used (leave days already taken this year before go-live; optional)
+const IMPORT_MAX_ROWS = 500;
+const checkImportRow = (r) => {
+  const errors = [];
+  const v = (k) => String(r[k] ?? '').trim();
+  if (!v('name')) errors.push('name is required');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v('email'))) errors.push('email is not valid');
+  if (v('phone').replace(/\D/g, '').length !== 10) errors.push('phone must be 10 digits');
+  if (v('aadhaar').replace(/\D/g, '').length !== 12) errors.push('aadhaar must be 12 digits');
+  if (!v('department')) errors.push('department is required');
+  if (!hasLetters(v('designation'))) errors.push('designation must contain letters');
+  else if (v('designation').toLowerCase() === 'hr') errors.push('designation "hr" would give HR admin access; use a job title (grant HR access later from the employee screen)');
+  const joined = v('joined');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(joined) || isNaN(Date.parse(joined + 'T00:00:00Z'))) errors.push('joined must be a date like 2024-06-01');
+  const gender = v('gender') || 'Male';
+  if (!['Male', 'Female', 'Other'].includes(gender)) errors.push('gender must be Male, Female or Other');
+  const opening = {};
+  for (const t of ['casual', 'sick', 'earned']) {
+    const raw = v(`${t}_used`);
+    const n = raw === '' ? 0 : Number(raw);
+    if (!(n >= 0 && n <= 365)) errors.push(`${t}_used must be a number of days from 0 to 365`);
+    opening[t[0].toUpperCase() + t.slice(1)] = n;
+  }
+  return { errors, data: {
+    name: v('name'), email: v('email').toLowerCase(), phone: v('phone').replace(/\D/g, ''), aadhaar: v('aadhaar').replace(/\D/g, ''),
+    dept: v('department'), role: v('designation'), designation: v('designation'), joined, gender,
+    openingLeaveUsed: { year: new Date().getUTCFullYear(), ...opening }
+  } };
+};
+
+// @route   POST /api/employees/import  { rows: [...], dryRun: true|false }   (HR only)
+// dryRun answers what would happen to each row; dryRun:false saves the valid, new rows.
+router.post('/import', protect, adminOnly, async (req, res, next) => {
+  try {
+    const { rows, dryRun = true } = req.body || {};
+    if (!Array.isArray(rows) || rows.length === 0) return res.status(400).json({ message: 'The file has no employee rows.' });
+    if (rows.length > IMPORT_MAX_ROWS) return res.status(400).json({ message: `Import at most ${IMPORT_MAX_ROWS} rows at a time.` });
+    const checked = rows.map((r, i) => ({ row: i + 2, ...checkImportRow(r) })); // row 1 is the header
+    const emails = checked.map(c => c.data.email).filter(Boolean);
+    const existing = new Set((await Employee.find({ email: { $in: emails }, status: { $ne: 'Deleted' } }, 'email').lean()).map(e => e.email));
+    const seen = new Set();
+    const results = checked.map(c => {
+      if (c.errors.length) return { row: c.row, email: c.data.email, status: 'error', message: c.errors.join('; ') };
+      if (existing.has(c.data.email)) return { row: c.row, email: c.data.email, status: 'duplicate', message: 'An employee with this email already exists; skipped.' };
+      if (seen.has(c.data.email)) return { row: c.row, email: c.data.email, status: 'duplicate', message: 'This email appears earlier in the file; skipped.' };
+      seen.add(c.data.email);
+      return { row: c.row, email: c.data.email, name: c.data.name, status: 'ok', message: dryRun ? 'Ready to import' : 'Imported', data: c.data };
+    });
+    const created = [];
+    if (!dryRun) {
+      for (const r of results.filter(x => x.status === 'ok')) {
+        try {
+          const id = await nextEmpId();
+          const tempPassword = newTempPassword();
+          await Employee.create({ ...r.data, id, password: tempPassword, status: 'Approved' });
+          created.push({ id, name: r.data.name, email: r.data.email, tempPassword });
+          r.employeeId = id;
+        } catch (e) {
+          r.status = 'error'; r.message = e.code === 11000 ? 'Already exists; skipped.' : 'Could not be saved.';
+        }
+      }
+    }
+    const count = (s) => results.filter(r => r.status === s).length;
+    res.status(dryRun ? 200 : 201).json({
+      dryRun, summary: { total: rows.length, ok: count('ok'), duplicates: count('duplicate'), errors: count('error') },
+      results: results.map(({ data, ...r }) => r), created
+    });
+  } catch (error) { next(error); }
+});
+
 router.post('/', protect, adminOnly, async (req, res, next) => {
   const { name, email, dept, role, aadhaar, phone, joined, gender, address, emergency, parentStatus } = req.body;
   if (role !== undefined && !hasLetters(role)) return res.status(400).json({ message: DESIGNATION_MSG });
@@ -91,23 +171,8 @@ router.post('/', protect, adminOnly, async (req, res, next) => {
       return res.status(400).json({ message: 'Active employee with this email address already exists' });
     }
 
-    const employeeCount = await Employee.countDocuments();
-    let newEmpId;
-    let isUnique = false;
-    let suffix = employeeCount + 1;
-    while (!isUnique) {
-      const candidateId = `EMP-${1000 + suffix}`;
-      const existing = await Employee.findOne({ id: candidateId });
-      if (!existing) {
-        newEmpId = candidateId;
-        isUnique = true;
-      } else {
-        suffix++;
-      }
-    }
-
-    // One-time random password, shown to HR once; never a shared default.
-    const tempPassword = require('crypto').randomBytes(9).toString('base64url');
+    const newEmpId = await nextEmpId();
+    const tempPassword = newTempPassword();
     const employee = await Employee.create({
       id: newEmpId,
       name,

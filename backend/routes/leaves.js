@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const Leave = require('../models/Leave');
 const LeaveSettings = require('../models/LeaveSettings');
+const Employee = require('../models/Employee');
 const { protect, adminOnly } = require('../middleware/auth');
 
 // Leave types and their default yearly allowance. HR changes the numbers in Leave Policy settings.
@@ -26,12 +27,16 @@ const todayStr = () => new Date().toISOString().slice(0, 10);
 // Days used (approved) and held (pending) per type, for leaves starting in the given year.
 const getBalance = async (empId, year = new Date().getUTCFullYear(), settings) => {
   settings = settings || await getSettings();
-  const leaves = await Leave.find({ empId, status: { $in: ['Approved', 'Pending'] }, start: new RegExp(`^${year}-`) });
+  const [leaves, emp] = await Promise.all([
+    Leave.find({ empId, status: { $in: ['Approved', 'Pending'] }, start: new RegExp(`^${year}-`) }),
+    Employee.findOne({ id: empId }, 'openingLeaveUsed').lean()
+  ]);
+  const opening = emp?.openingLeaveUsed?.year === year ? emp.openingLeaveUsed : {};
   const balance = {};
   for (const type of Object.keys(LEAVE_QUOTA)) {
     const ofType = leaves.filter(l => l.type === type);
     const quota = settings.quotas?.[type] ?? LEAVE_QUOTA[type];
-    const used = ofType.filter(l => l.status === 'Approved').reduce((n, l) => n + leaveDays(l.start, l.end, settings), 0);
+    const used = (opening[type] || 0) + ofType.filter(l => l.status === 'Approved').reduce((n, l) => n + leaveDays(l.start, l.end, settings), 0);
     const pending = ofType.filter(l => l.status === 'Pending').reduce((n, l) => n + leaveDays(l.start, l.end, settings), 0);
     balance[type] = { quota, used, pending, available: quota - used - pending };
   }

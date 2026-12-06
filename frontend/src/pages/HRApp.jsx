@@ -6,6 +6,7 @@ import { useToast } from '../components/Toast';
 import { useConfirm } from '../components/ConfirmDialog';
 import LeavePolicySettings from '../components/LeavePolicySettings';
 import ReportsExport from '../components/ReportsExport';
+import BulkImportEmployees from '../components/BulkImportEmployees';
 import api from '../api';
 import { formatTimeString, formatDateString } from '../utils/dateUtils';
 import Modal from '../components/Modal';
@@ -1260,7 +1261,10 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
                 <option value="Leads">Team Leads Only</option>
               </select>
             </div>
-            <button className="btn btn-primary" onClick={() => { setSelectedEmpForEdit(null); setAddEmpActive(true); }}><i className="fa-solid fa-plus"></i> Add Employee</button>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <BulkImportEmployees onImported={() => fetchEmployees && fetchEmployees()} />
+              <button className="btn btn-primary" onClick={() => { setSelectedEmpForEdit(null); setAddEmpActive(true); }}><i className="fa-solid fa-plus"></i> Add Employee</button>
+            </div>
           </div>
           
           <h3 style={{ marginBottom: '16px' }}>Core Employees Grid</h3>
