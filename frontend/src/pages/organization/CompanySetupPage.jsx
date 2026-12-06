@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { DataContext } from '../../context/DataContext';
 import { AuthContext } from '../../context/AuthContext';
 import { useToast } from '../../components/Toast';
+import { useConfirm } from '../../components/ConfirmDialog';
 import api from '../../api';
 import SubmoduleHeader from './SubmoduleHeader';
 import Modal from '../../components/Modal';
@@ -19,6 +20,7 @@ const CompanySetupPage = ({ mode }) => {
 
   const { user } = useContext(AuthContext);
   const { showToast } = useToast();
+  const confirm = useConfirm();
   const isHr = mode === 'hr' || user?.role === 'hr';
   const location = useLocation();
   const navigate = useNavigate();
@@ -112,8 +114,8 @@ const CompanySetupPage = ({ mode }) => {
     setBuName(''); setBuCode(''); setBuStatus('Active');
   };
 
-  const handleDeleteBU = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this Business Unit?')) return;
+  const handleDeleteBU = async (id, name) => {
+    if (!(await confirm({ title: 'Delete business unit', message: <>Are you sure you want to delete the business unit <strong>{name || id}</strong>?</> }))) return;
     try {
       await api.delete(`/org/business-units/${id}`);
       showToast('Business Unit deleted successfully', 'success');
@@ -145,8 +147,8 @@ const CompanySetupPage = ({ mode }) => {
     setCcName(''); setCcCode(''); setCcStatus('Active');
   };
 
-  const handleDeleteCC = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this Cost Center?')) return;
+  const handleDeleteCC = async (id, name) => {
+    if (!(await confirm({ title: 'Delete cost center', message: <>Are you sure you want to delete the cost center <strong>{name || id}</strong>?</> }))) return;
     try {
       await api.delete(`/org/cost-centers/${id}`);
       showToast('Cost Center deleted successfully', 'success');
@@ -268,7 +270,7 @@ const CompanySetupPage = ({ mode }) => {
                               <button className="btn btn-secondary" style={{ padding: '4px 8px' }} onClick={() => { setEditingComp(c); setCompName(c.name); setCompCode(c.code); setCompLogo(c.logo); setCompType(c.businessType || ''); setCompStatus(c.status); setShowCompanyModal(true); }}>
                                 Edit
                               </button>
-                              <button className="btn btn-secondary" style={{ padding: '4px 8px', color: 'red' }} onClick={async () => { if (window.confirm('Delete company?')) { await api.delete(`/org/companies/${c._id}`); fetchCompanies(); } }}>
+                              <button className="btn btn-secondary" style={{ padding: '4px 8px', color: 'red' }} onClick={async () => { try { if (await confirm({ title: 'Delete company', message: <>Are you sure you want to delete <strong>{c.name}</strong>?</>, action: () => api.delete(`/org/companies/${c._id}`) })) { showToast('Company deleted', 'success'); fetchCompanies(); } } catch (err) { showToast(err.response?.data?.message || 'Could not delete company', 'error'); } }}>
                                 Delete
                               </button>
                             </div>
@@ -314,7 +316,7 @@ const CompanySetupPage = ({ mode }) => {
                               <button className="btn btn-secondary" style={{ padding: '4px 8px' }} onClick={() => { setEditingBu(bu); setBuName(bu.name); setBuCode(bu.code); setBuStatus(bu.status); setShowBUModal(true); }}>
                                 Edit
                               </button>
-                              <button className="btn btn-secondary" style={{ padding: '4px 8px', color: 'red' }} onClick={() => handleDeleteBU(bu._id)}>
+                              <button className="btn btn-secondary" style={{ padding: '4px 8px', color: 'red' }} onClick={() => handleDeleteBU(bu._id, bu.name)}>
                                 Delete
                               </button>
                             </div>
@@ -360,7 +362,7 @@ const CompanySetupPage = ({ mode }) => {
                               <button className="btn btn-secondary" style={{ padding: '4px 8px' }} onClick={() => { setEditingCc(cc); setCcName(cc.name); setCcCode(cc.code); setCcStatus(cc.status); setShowCCModal(true); }}>
                                 Edit
                               </button>
-                              <button className="btn btn-secondary" style={{ padding: '4px 8px', color: 'red' }} onClick={() => handleDeleteCC(cc._id)}>
+                              <button className="btn btn-secondary" style={{ padding: '4px 8px', color: 'red' }} onClick={() => handleDeleteCC(cc._id, cc.name)}>
                                 Delete
                               </button>
                             </div>

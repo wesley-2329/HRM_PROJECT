@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { DataContext } from '../../context/DataContext';
 import { AuthContext } from '../../context/AuthContext';
 import { useToast } from '../../components/Toast';
+import { useConfirm } from '../../components/ConfirmDialog';
 import api from '../../api';
 import SubmoduleHeader from './SubmoduleHeader';
 import Modal from '../../components/Modal';
@@ -21,6 +22,7 @@ const DepartmentsPage = ({ mode }) => {
 
   const { user } = useContext(AuthContext);
   const { showToast } = useToast();
+  const confirm = useConfirm();
   const isHr = mode === 'hr' || user?.role === 'hr';
   const location = useLocation();
   const navigate = useNavigate();
@@ -116,8 +118,8 @@ const DepartmentsPage = ({ mode }) => {
     setSubName(''); setSubCode(''); setSubParent(''); setSubManager(''); setSubStatus('Active');
   };
 
-  const handleDeleteSubDept = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this Sub-department?')) return;
+  const handleDeleteSubDept = async (id, name) => {
+    if (!(await confirm({ title: 'Delete sub-department', message: <>Are you sure you want to delete the sub-department <strong>{name || id}</strong>?</> }))) return;
     try {
       await api.delete(`/org/sub-departments/${id}`);
       showToast('Sub-department deleted successfully', 'success');
@@ -303,7 +305,7 @@ const DepartmentsPage = ({ mode }) => {
                           <td style={{ padding: '12px', textAlign: 'right' }}>
                             <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
                               <button className="btn btn-secondary" style={{ padding: '4px 8px' }} onClick={() => { setEditingSubDept(sd); setSubName(sd.name); setSubCode(sd.code); setSubParent(sd.parentDept); setSubManager(sd.managerId || ''); setSubStatus(sd.status); setShowSubDeptModal(true); }}>Edit</button>
-                              <button className="btn btn-secondary" style={{ padding: '4px 8px', color: 'red' }} onClick={() => handleDeleteSubDept(sd._id)}>Delete</button>
+                              <button className="btn btn-secondary" style={{ padding: '4px 8px', color: 'red' }} onClick={() => handleDeleteSubDept(sd._id, sd.name)}>Delete</button>
                             </div>
                           </td>
                         )}

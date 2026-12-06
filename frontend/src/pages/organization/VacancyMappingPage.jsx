@@ -2,6 +2,7 @@ import React, { useState, useContext, useEffect } from 'react';
 import { DataContext } from '../../context/DataContext';
 import { AuthContext } from '../../context/AuthContext';
 import { useToast } from '../../components/Toast';
+import { useConfirm } from '../../components/ConfirmDialog';
 import api from '../../api';
 import SubmoduleHeader from './SubmoduleHeader';
 import Modal from '../../components/Modal';
@@ -18,6 +19,7 @@ const VacancyMappingPage = ({ mode }) => {
 
   const { user } = useContext(AuthContext);
   const { showToast } = useToast();
+  const confirm = useConfirm();
   const isHr = mode === 'hr' || user?.role === 'hr';
   const isApprovalMode = window.location.search.includes('mode=approval');
 
@@ -81,8 +83,8 @@ const VacancyMappingPage = ({ mode }) => {
     }
   };
 
-  const handleDeleteVacancy = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this vacancy?')) return;
+  const handleDeleteVacancy = async (id, name) => {
+    if (!(await confirm({ title: 'Delete vacancy', message: <>Are you sure you want to delete the vacancy <strong>{name || id}</strong>?</> }))) return;
     try {
       await api.delete(`/org/vacancies/${id}`);
       showToast('Vacancy deleted successfully', 'success');
@@ -198,7 +200,7 @@ const VacancyMappingPage = ({ mode }) => {
                           <button 
                             className="btn btn-secondary" 
                             style={{ padding: '4px 8px', color: 'red' }} 
-                            onClick={() => handleDeleteVacancy(v._id)}
+                            onClick={() => handleDeleteVacancy(v._id, v.jobTitle)}
                           >
                             Delete
                           </button>

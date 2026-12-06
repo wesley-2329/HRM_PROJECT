@@ -2,6 +2,7 @@ import React, { useState, useEffect, useContext } from 'react';
 import { DataContext } from '../../context/DataContext';
 import { AuthContext } from '../../context/AuthContext';
 import { useToast } from '../../components/Toast';
+import { useConfirm } from '../../components/ConfirmDialog';
 import api from '../../api';
 import SubmoduleHeader from './SubmoduleHeader';
 import Modal from '../../components/Modal';
@@ -9,6 +10,7 @@ import Modal from '../../components/Modal';
 const PositionsPage = ({ mode }) => {
   const { user } = useContext(AuthContext);
   const { showToast } = useToast();
+  const confirm = useConfirm();
   const isHr = mode === 'hr' || user?.role === 'hr';
 
   // State Variables
@@ -226,7 +228,7 @@ const PositionsPage = ({ mode }) => {
   };
 
   const handleBulkDelete = async () => {
-    if (!window.confirm(`Are you sure you want to delete ${selectedIds.length} selected records?`)) return;
+    if (!(await confirm({ title: 'Delete selected records', message: <>Are you sure you want to delete <strong>{selectedIds.length} selected {selectedIds.length === 1 ? 'record' : 'records'}</strong>?</> }))) return;
     try {
       const res = await api.post('/org/positions/bulk-delete', { ids: selectedIds });
       showToast(res.data.message || 'Selected records deleted successfully', 'success');

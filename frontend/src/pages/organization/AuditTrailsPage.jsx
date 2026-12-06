@@ -2,6 +2,7 @@ import React, { useContext, useEffect, useState } from 'react';
 import { DataContext } from '../../context/DataContext';
 import { AuthContext } from '../../context/AuthContext';
 import { useToast } from '../../components/Toast';
+import { useConfirm } from '../../components/ConfirmDialog';
 import SubmoduleHeader from './SubmoduleHeader';
 import Modal from '../../components/Modal';
 import api from '../../api';
@@ -14,6 +15,7 @@ const AuditTrailsPage = ({ mode }) => {
 
   const { user } = useContext(AuthContext);
   const { showToast } = useToast();
+  const confirm = useConfirm();
   const isHr = mode === 'hr' || user?.role === 'hr';
 
   const [selectedLog, setSelectedLog] = useState(null);
@@ -26,8 +28,8 @@ const AuditTrailsPage = ({ mode }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isHr]);
 
-  const handleRollback = async (id) => {
-    if (!window.confirm('Are you sure you want to rollback this change? This will revert database properties to the original state.')) return;
+  const handleRollback = async (id, action) => {
+    if (!(await confirm({ title: 'Roll back change', danger: false, confirmText: 'Yes, Roll Back', message: <>Are you sure you want to roll back <strong>{action || 'this change'}</strong>? The record will be restored to its original values.</> }))) return;
     try {
       await api.post(`/org/audit-logs/${id}/rollback`);
       showToast('Rollback executed successfully', 'success');
@@ -133,7 +135,7 @@ const AuditTrailsPage = ({ mode }) => {
                       {log.oldValues && (
                         <>
                           <button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '0.7rem' }} onClick={() => openCompareModal(log)}>Compare</button>
-                          <button className="btn btn-danger" style={{ padding: '4px 8px', fontSize: '0.7rem' }} onClick={() => handleRollback(log._id)}>Rollback</button>
+                          <button className="btn btn-danger" style={{ padding: '4px 8px', fontSize: '0.7rem' }} onClick={() => handleRollback(log._id, log.action)}>Rollback</button>
                         </>
                       )}
                       {!log.oldValues && <span style={{ color: 'hsl(var(--text-secondary))', fontSize: '0.720rem' }}>No diff</span>}

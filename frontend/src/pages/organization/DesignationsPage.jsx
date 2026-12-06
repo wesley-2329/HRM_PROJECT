@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { DataContext } from '../../context/DataContext';
 import { AuthContext } from '../../context/AuthContext';
 import { useToast } from '../../components/Toast';
+import { useConfirm } from '../../components/ConfirmDialog';
 import api from '../../api';
 import SubmoduleHeader from './SubmoduleHeader';
 import Modal from '../../components/Modal';
@@ -18,6 +19,7 @@ const DesignationsPage = ({ mode }) => {
 
   const { user } = useContext(AuthContext);
   const { showToast } = useToast();
+  const confirm = useConfirm();
   const isHr = mode === 'hr' || user?.role === 'hr';
   const location = useLocation();
   const navigate = useNavigate();
@@ -101,8 +103,8 @@ const DesignationsPage = ({ mode }) => {
     setGradeName(''); setGradeDesc(''); setGradeStatus('Active');
   };
 
-  const handleDeleteGradeBand = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this Grade/Band?')) return;
+  const handleDeleteGradeBand = async (id, name) => {
+    if (!(await confirm({ title: 'Delete grade / band', message: <>Are you sure you want to delete the grade/band <strong>{name || id}</strong>?</> }))) return;
     try {
       await api.delete(`/org/grade-bands/${id}`);
       showToast('Grade/Band deleted successfully', 'success');
@@ -199,7 +201,7 @@ const DesignationsPage = ({ mode }) => {
                           <td style={{ padding: '12px', textAlign: 'right' }}>
                             <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
                               <button className="btn btn-secondary" style={{ padding: '4px 8px' }} onClick={() => { setEditingDesg(d); setDesgName(d.name); setDesgCode(d.code); setDesgDept(d.deptMapping || ''); setDesgGrade(d.gradeMapping || ''); setDesgLimit(d.positionLimit || 0); setDesgStatus(d.status); setShowDesgModal(true); }}>Edit</button>
-                              <button className="btn btn-secondary" style={{ padding: '4px 8px', color: 'red' }} onClick={async () => { if (window.confirm('Delete designation?')) { await api.delete(`/org/designations/${d._id}`); fetchDesignations(); } }}>Delete</button>
+                              <button className="btn btn-secondary" style={{ padding: '4px 8px', color: 'red' }} onClick={async () => { try { if (await confirm({ title: 'Delete designation', message: <>Are you sure you want to delete the designation <strong>{d.name}</strong>?</>, action: () => api.delete(`/org/designations/${d._id}`) })) { showToast('Designation deleted', 'success'); fetchDesignations(); } } catch (err) { showToast(err.response?.data?.message || 'Could not delete designation', 'error'); } }}>Delete</button>
                             </div>
                           </td>
                         )}
@@ -241,7 +243,7 @@ const DesignationsPage = ({ mode }) => {
                           <td style={{ padding: '12px', textAlign: 'right' }}>
                             <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
                               <button className="btn btn-secondary" style={{ padding: '4px 8px' }} onClick={() => { setEditingGrade(gb); setGradeName(gb.name); setGradeDesc(gb.description || ''); setGradeStatus(gb.status); setShowGradeModal(true); }}>Edit</button>
-                              <button className="btn btn-secondary" style={{ padding: '4px 8px', color: 'red' }} onClick={() => handleDeleteGradeBand(gb._id)}>Delete</button>
+                              <button className="btn btn-secondary" style={{ padding: '4px 8px', color: 'red' }} onClick={() => handleDeleteGradeBand(gb._id, gb.name)}>Delete</button>
                             </div>
                           </td>
                         )}

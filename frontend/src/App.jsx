@@ -4,6 +4,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate, useParams, useNavigat
 import { AuthProvider, AuthContext } from './context/AuthContext';
 import { DataProvider } from './context/DataContext';
 import { ToastProvider } from './components/Toast';
+import { ConfirmProvider } from './components/ConfirmDialog';
 const LoginGateway = React.lazy(() => import('./pages/LoginGateway'));
 import Sidebar from './components/Sidebar';
 import TopNavbar from './components/TopNavbar';
@@ -357,9 +358,11 @@ function App() {
     <Router>
       <AuthProvider>
         <ToastProvider>
-          <DataProvider>
-            <AppContent />
-          </DataProvider>
+          <ConfirmProvider>
+            <DataProvider>
+              <AppContent />
+            </DataProvider>
+          </ConfirmProvider>
         </ToastProvider>
       </AuthProvider>
     </Router>

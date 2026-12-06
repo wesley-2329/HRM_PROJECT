@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { DataContext } from '../../context/DataContext';
 import { AuthContext } from '../../context/AuthContext';
 import { useToast } from '../../components/Toast';
+import { useConfirm } from '../../components/ConfirmDialog';
 import { getAvatarUrl } from '../../App';
 import api from '../../api';
 import SubmoduleHeader from './SubmoduleHeader';
@@ -21,6 +22,7 @@ const OrgChartPage = ({ mode }) => {
 
   const { user } = useContext(AuthContext);
   const { showToast } = useToast();
+  const confirm = useConfirm();
   const isHr = mode === 'hr' || user?.role === 'hr';
   const location = useLocation();
   const navigate = useNavigate();
@@ -118,7 +120,7 @@ const OrgChartPage = ({ mode }) => {
 
     if (!draggedEmp || !targetEmp) return;
 
-    const confirmed = window.confirm(`Change primary reporting manager of ${draggedEmp.name} (${draggedEmpId}) to ${targetEmp.name} (${targetEmpId})?`);
+    const confirmed = await confirm({ title: 'Change reporting manager', danger: false, message: <>Change the primary reporting manager of <strong>{draggedEmp.name} ({draggedEmpId})</strong> to <strong>{targetEmp.name} ({targetEmpId})</strong>?</> });
     if (!confirmed) return;
 
     const reason = window.prompt('Please enter the reason for this reporting line change:');

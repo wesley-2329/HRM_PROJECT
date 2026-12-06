@@ -2,6 +2,7 @@ import React, { useState, useContext, useEffect } from 'react';
 import { DataContext } from '../../context/DataContext';
 import { AuthContext } from '../../context/AuthContext';
 import { useToast } from '../../components/Toast';
+import { useConfirm } from '../../components/ConfirmDialog';
 import api from '../../api';
 import SubmoduleHeader from './SubmoduleHeader';
 import Modal from '../../components/Modal';
@@ -15,6 +16,7 @@ const BranchesPage = ({ mode }) => {
 
   const { user } = useContext(AuthContext);
   const { showToast } = useToast();
+  const confirm = useConfirm();
   const isHr = mode === 'hr' || user?.role === 'hr';
 
   // --- Modal Open State ---
@@ -100,7 +102,7 @@ const BranchesPage = ({ mode }) => {
                       <td style={{ padding: '12px', textAlign: 'right' }}>
                         <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
                           <button className="btn btn-secondary" style={{ padding: '4px 8px' }} onClick={() => { setEditingBranch(b); setBrName(b.name); setBrCode(b.code); setBrLoc(b.location || ''); setBrHead(b.branchHead || ''); setBrStatus(b.status); setShowModal(true); }}>Edit</button>
-                          <button className="btn btn-secondary" style={{ padding: '4px 8px', color: 'red' }} onClick={async () => { if (window.confirm('Delete branch?')) { await api.delete(`/org/branches/${b._id}`); fetchBranches(); } }}>Delete</button>
+                          <button className="btn btn-secondary" style={{ padding: '4px 8px', color: 'red' }} onClick={async () => { try { if (await confirm({ title: 'Delete branch', message: <>Are you sure you want to delete the branch <strong>{b.name}</strong>?</>, action: () => api.delete(`/org/branches/${b._id}`) })) { showToast('Branch deleted', 'success'); fetchBranches(); } } catch (err) { showToast(err.response?.data?.message || 'Could not delete branch', 'error'); } }}>Delete</button>
                         </div>
                       </td>
                     )}

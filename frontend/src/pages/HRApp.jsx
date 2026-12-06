@@ -3,6 +3,7 @@ import React, { lazy, useContext, useState, useEffect, useRef } from 'react';
 import { DataContext } from '../context/DataContext';
 import { AuthContext } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
+import { useConfirm } from '../components/ConfirmDialog';
 import api from '../api';
 import { formatTimeString, formatDateString } from '../utils/dateUtils';
 import Modal from '../components/Modal';
@@ -65,6 +66,7 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
   
   const { user, loadUser, setUser } = useContext(AuthContext);
   const { showToast } = useToast();
+  const confirm = useConfirm();
 
   // Expanded employee details dropdowns
   const [expandedEmpIds, setExpandedEmpIds] = useState({});
@@ -889,8 +891,8 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
     }
   };
 
-  const handleRevokeLeave = async (id) => {
-    if (!window.confirm('Revoke this approved leave? The employee will be notified.')) return;
+  const handleRevokeLeave = async (id, who) => {
+    if (!(await confirm({ title: 'Revoke leave', danger: false, confirmText: 'Yes, Revoke', message: <>Revoke the approved leave of <strong>{who || 'this employee'}</strong>? The employee will be notified and the days returned to their balance.</> }))) return;
     try {
       await api.put(`/leaves/${id}/revoke`);
       showToast('Leave revoked. The employee has been notified.', 'success');
@@ -1784,7 +1786,7 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
                                 <button className="btn btn-danger" style={{ padding: '4px 8px', fontSize: '0.7rem' }} onClick={() => handleUpdateLeaveStatus(l._id, 'Rejected')}>Reject</button>
                               </div>
                             ) : l.status === 'Approved' && l.start > new Date().toISOString().slice(0, 10) ? (
-                              <button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '0.7rem' }} onClick={() => handleRevokeLeave(l._id)}>Revoke</button>
+                              <button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '0.7rem' }} onClick={() => handleRevokeLeave(l._id, `${l.empName} (${l.type}, ${l.start} to ${l.end})`)}>Revoke</button>
                             ) : '--'}
                           </td>
                         </tr>

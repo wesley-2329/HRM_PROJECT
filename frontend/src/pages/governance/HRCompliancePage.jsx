@@ -2,12 +2,14 @@ import React, { useState, useEffect, useContext } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../api';
 import { useToast } from '../../components/Toast';
+import { useConfirm } from '../../components/ConfirmDialog';
 import { DataContext } from '../../context/DataContext';
 import { downloadPdfDocument } from '../../utils/pdfGenerator';
 
 const HRCompliancePage = ({ currentSubModule }) => {
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const confirm = useConfirm();
   const { employees } = useContext(DataContext);
 
   // Audits state
@@ -515,8 +517,8 @@ const HRCompliancePage = ({ currentSubModule }) => {
     }
   };
 
-  const handleDeleteMatrix = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this approval matrix configuration?')) return;
+  const handleDeleteMatrix = async (id, name) => {
+    if (!(await confirm({ title: 'Delete approval matrix', message: <>Are you sure you want to delete the approval matrix <strong>{name || id}</strong>?</> }))) return;
     try {
       await api.delete(`/approval-matrix/matrices/${id}`);
       showToast('Approval Matrix deleted successfully.', 'success');
@@ -1582,7 +1584,7 @@ const HRCompliancePage = ({ currentSubModule }) => {
                             <button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '0.75rem' }} onClick={() => setViewingMatrixHistory(m)}>
                               History
                             </button>
-                            <button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '0.75rem', backgroundColor: 'rgba(244,63,94,0.06)', color: 'var(--rose-500)', border: 'none' }} onClick={() => handleDeleteMatrix(m._id)}>
+                            <button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '0.75rem', backgroundColor: 'rgba(244,63,94,0.06)', color: 'var(--rose-500)', border: 'none' }} onClick={() => handleDeleteMatrix(m._id, [m.moduleName, m.processName].filter(Boolean).join(' – '))}>
                               Delete
                             </button>
                           </td>
