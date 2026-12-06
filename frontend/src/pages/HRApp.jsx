@@ -201,6 +201,7 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
 
   // HR Notes State
   const [hrNotes, setHrNotes] = useState([]);
+  const [noteFilter, setNoteFilter] = useState('All'); // Bug 080: filter for the saved notes list
   const [newNoteTitle, setNewNoteTitle] = useState('');
   const [newNoteContent, setNewNoteContent] = useState('');
   const [newNoteCategory, setNewNoteCategory] = useState('General');
@@ -1143,8 +1144,16 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
                     </button>
                   </div>
                 </form>
+                {hrNotes.length > 0 && (
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.75rem', color: 'hsl(var(--text-secondary))', marginBottom: '8px' }}>
+                    Show
+                    <select id="hr-notes-filter" className="form-control" value={noteFilter} onChange={(e) => setNoteFilter(e.target.value)} style={{ padding: '4px 8px', fontSize: '0.75rem', width: 'auto' }}>
+                      {['All', 'General', 'Review', 'Warning', 'Legal'].map(c => <option key={c} value={c}>{c === 'All' ? 'All categories' : c}</option>)}
+                    </select>
+                  </label>
+                )}
                 <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', paddingRight: '4px' }}>
-                  {hrNotes.map(note => (
+                  {hrNotes.filter(n => noteFilter === 'All' || n.category === noteFilter).map(note => (
                     <div key={note._id} style={{ padding: '8px 12px', background: 'hsl(var(--bg-main))', borderRadius: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', fontSize: '0.8rem' }}>
                       <div style={{ flex: 1, marginRight: '8px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '2px' }}>
@@ -1161,6 +1170,9 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
                   ))}
                   {hrNotes.length === 0 && (
                     <div style={{ color: 'var(--text-secondary)', textAlign: 'center', marginTop: '20px', fontSize: '0.8rem' }}>No confidential notes saved.</div>
+                  )}
+                  {hrNotes.length > 0 && noteFilter !== 'All' && !hrNotes.some(n => n.category === noteFilter) && (
+                    <div style={{ color: 'var(--text-secondary)', textAlign: 'center', marginTop: '20px', fontSize: '0.8rem' }}>No {noteFilter} notes.</div>
                   )}
                 </div>
               </div>
