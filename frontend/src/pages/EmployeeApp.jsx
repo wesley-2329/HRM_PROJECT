@@ -16,7 +16,6 @@ import {
   RaiseTicketModal,
   JoinMeetingModal,
   AddTaskModal,
-  PayslipModal
 } from '../components/Modals';
 import { getAvatarUrl, encodeId } from '../App';
 import ErrorBoundary from '../components/ErrorBoundary';
@@ -38,6 +37,7 @@ const EngagementModule = lazy(() => import('./engagement/EngagementModule'));
 const TrainingModule = lazy(() => import('./learning/TrainingModule'));
 const StatutoryComplianceModule = lazy(() => import('./compliance/StatutoryComplianceModule'));
 const ExitModule = lazy(() => import('./exit/ExitModule'));
+const MyPayroll = lazy(() => import('./payroll/MyPayroll'));
 
 const EmployeeApp = ({ currentModule, setCurrentModule }) => {
   const navigate = useNavigate();
@@ -135,31 +135,6 @@ const EmployeeApp = ({ currentModule, setCurrentModule }) => {
     return isNaN(diffDays) ? 1 : diffDays;
   };
 
-  const getSalaryDetails = (empRole) => {
-    let basic = 65000;
-    const lowerRole = (empRole || '').toLowerCase();
-    if (lowerRole.includes('director') || lowerRole === 'hr') {
-      basic = 95000;
-    } else if (lowerRole.includes('lead') || lowerRole.includes('manager')) {
-      basic = 80000;
-    } else if (lowerRole.includes('senior') || lowerRole.includes('analyst')) {
-      basic = 70000;
-    } else if (lowerRole.includes('engineer') || lowerRole.includes('developer')) {
-      basic = 65000;
-    }
-
-    const hra = 15000;
-    const other = 5000;
-    const gross = basic + hra + other;
-
-    const pf = Math.round(basic * 0.12);
-    const profTax = 250;
-    const tds = Math.round(basic * 0.0723);
-    const deductions = pf + profTax + tds;
-    const net = gross - deductions;
-
-    return { basic, hra, other, gross, pf, profTax, tds, deductions, net };
-  };
 
   const presentDaysCount = timesheets.filter(t => t.status === 'Punctual' || t.status === 'Late Entry').length;
   // Attendance by month from real timesheets: distinct check-in days vs Mon–Fri working days (UTC dates, as stored).
@@ -199,7 +174,6 @@ const EmployeeApp = ({ currentModule, setCurrentModule }) => {
   }, [leaves]);
   const totalLeaveAvailable = leaveBalance ? Object.values(leaveBalance).reduce((n, b) => n + Math.max(0, b.available), 0) : null;
 
-  const salary = getSalaryDetails(user?.role);
 
   // Profile Edit State
   const [profileEditing, setProfileEditing] = useState(false);
@@ -914,39 +888,6 @@ const EmployeeApp = ({ currentModule, setCurrentModule }) => {
             datasets: [{
               label: 'Attendance rate %',
               data: attendanceByMonth.map(m => m.rate),
-              backgroundColor: themeColor('--chart-1', 0.8)
-            }]
-          },
-          options: { responsive: true, maintainAspectRatio: false }
-        });
-      }
-    }
-
-    if (currentModule === 'emp-payroll' || currentModule === 'emp-payslips' || currentModule === 'emp-expenses') {
-      const ctxPie = empDeductionPieRef.current?.getContext('2d');
-      if (ctxPie) {
-        chartsInstanceRef.current.payrollPie = new window.Chart(ctxPie, {
-          type: 'pie',
-          data: {
-            labels: ['Provident Fund', 'Professional Tax', 'Income Tax (TDS)'],
-            datasets: [{
-              data: [salary.pf, salary.profTax, salary.tds],
-              backgroundColor: themeColors(['--chart-1', '--chart-2', '--chart-3'])
-            }]
-          },
-          options: { responsive: true, maintainAspectRatio: false }
-        });
-      }
-
-      const ctxBar = empEarningsBarRef.current?.getContext('2d');
-      if (ctxBar) {
-        chartsInstanceRef.current.payrollBar = new window.Chart(ctxBar, {
-          type: 'bar',
-          data: {
-            labels: ['Basic', 'HRA', 'Other'],
-            datasets: [{
-              label: 'Monthly Breakup',
-              data: [salary.basic, salary.hra, salary.other],
               backgroundColor: themeColor('--chart-1', 0.8)
             }]
           },
@@ -1819,7 +1760,7 @@ const EmployeeApp = ({ currentModule, setCurrentModule }) => {
                   <button className="btn btn-secondary" onClick={() => navigate(`/employee/${getEmpRouteHash()}/emp-profile`)}>My Profile</button>
                   <button className="btn btn-secondary" onClick={() => setRaiseTicketActive(true)}>Raise Ticket</button>
                   <button className="btn btn-secondary" onClick={() => { navigate(`/employee/${getEmpRouteHash()}/emp-attendance`); setAttSubTab('apply'); }}>Apply Leave</button>
-                  {FEATURES.payroll && <button className="btn btn-secondary" onClick={() => { setSelectedEmpForPayslip(user); setPayslipActive(true); }}>View Payslip</button>}
+                  {FEATURES.payroll && <button className="btn btn-secondary" onClick={() => navigate(`/employee/${getEmpRouteHash()}/emp-payroll`)}>View Payslips</button>}
                 </div>
               </div>
               <div className="welcome-banner-img-container">
@@ -2629,71 +2570,7 @@ const EmployeeApp = ({ currentModule, setCurrentModule }) => {
         {/* 5. Payroll View */}
         {(currentModule === 'emp-payroll' || currentModule === 'emp-payslips' || currentModule === 'emp-expenses') && (
           <section id="emp-mod-emp-payroll" className="emp-module">
-            <div className="metric-grid">
-              <div className="metric-card primary">
-                <div>
-                  <span className="metric-label">Gross Salary</span>
-                  <div className="metric-val">₹{salary.gross.toLocaleString()}</div>
-                </div>
-                <div className="metric-icon-box"><i className="fa-solid fa-money-bill-wave"></i></div>
-              </div>
-              <div className="metric-card danger">
-                <div>
-                  <span className="metric-label">Total Deductions</span>
-                  <div className="metric-val">₹{salary.deductions.toLocaleString()}</div>
-                </div>
-                <div className="metric-icon-box"><i className="fa-solid fa-file-invoice-dollar"></i></div>
-              </div>
-              <div className="metric-card success">
-                <div>
-                  <span className="metric-label">Net Salary</span>
-                  <div className="metric-val">₹{salary.net.toLocaleString()}</div>
-                </div>
-                <div className="metric-icon-box"><i className="fa-solid fa-wallet"></i></div>
-              </div>
-            </div>
-
-            <div className="dashboard-layout">
-              <div>
-                <div className="card">
-                  <div className="card-title">Deductions Proportion</div>
-                  <div className="chart-container">
-                    <canvas ref={empDeductionPieRef}></canvas>
-                  </div>
-                </div>
-                <div className="card">
-                  <div className="card-title">Monthly Earnings Breakdown</div>
-                  <div className="chart-container">
-                    <canvas ref={empEarningsBarRef}></canvas>
-                  </div>
-                </div>
-              </div>
-              <div>
-                <div className="card">
-                  <div className="card-title">Monthly Payslips</div>
-                  <div className="table-responsive">
-                    <table className="custom-table" style={{ fontSize: '0.8rem' }}>
-                      <thead>
-                        <tr>
-                          <th>Month</th>
-                          <th>Net Paid</th>
-                          <th>Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {['May 2026', 'April 2026', 'March 2026'].map((m, idx) => (
-                          <tr key={idx}>
-                            <td><strong>{m}</strong></td>
-                            <td>₹{salary.net.toLocaleString()}</td>
-                            <td><button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '0.75rem' }} onClick={() => { setPayslipMonth(m); setSelectedEmpForPayslip(user); setPayslipActive(true); }}>View payslip</button></td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <MyPayroll />
           </section>
         )}
 
@@ -3892,15 +3769,6 @@ const EmployeeApp = ({ currentModule, setCurrentModule }) => {
         teammates={user.isTeamLead ? employees.filter(e => e.teamLeadId === user.id) : []}
       />
 
-      {FEATURES.payroll && (
-      <PayslipModal
-        active={payslipActive}
-        onClose={() => setPayslipActive(false)}
-        employee={selectedEmpForPayslip}
-        month={payslipMonth}
-        showToast={showToast}
-      />
-      )}
 
       {/* Simulated Mobile Notification Alert */}
       {showMobilePush && (

@@ -24,7 +24,6 @@ import {
   EmployeeDetailsModal,
   LedgerModal,
   StatsModal,
-  PayslipModal,
   AddWalkinModal
 } from '../components/Modals';
 
@@ -39,6 +38,7 @@ const PromotionManagement = lazy(() => import('../components/PromotionManagement
 const GradeManagement = lazy(() => import('../components/GradeManagement'));
 const SalaryRevisionManagement = lazy(() => import('../components/SalaryRevisionManagement'));
 const RecruitmentModule = lazy(() => import('./recruitment/RecruitmentModule'));
+const PayrollHub = lazy(() => import('./payroll/PayrollHub'));
 const PerformanceModule = lazy(() => import('./performance/PerformanceModule'));
 const EngagementModule = lazy(() => import('./engagement/EngagementModule'));
 const TrainingModule = lazy(() => import('./learning/TrainingModule'));
@@ -215,6 +215,21 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
   const hrAttendanceByDayRef = useRef(null);
   const hrDeptDonutRef = useRef(null);
   const hrPayrollBarRef = useRef(null);
+  // Payroll Expenditure chart: real totals from the last 6 approved/locked payroll runs
+  const [payrollTrend, setPayrollTrend] = useState([]);
+  useEffect(() => {
+    if (currentModule !== 'reports-analytics' || !FEATURES.payroll) return;
+    let alive = true;
+    api.get('/payroll/runs').then(res => {
+      if (!alive) return;
+      const runs = (res.data || []).filter(r => r.status !== 'Calculated').slice(0, 6).reverse();
+      setPayrollTrend(runs.map(r => {
+        const [y, m] = r.month.split('-').map(Number);
+        return { label: new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-IN', { month: 'short', year: '2-digit', timeZone: 'UTC' }), net: r.totals?.net || 0 };
+      }));
+    }).catch(() => { if (alive) setPayrollTrend([]); });
+    return () => { alive = false; };
+  }, [currentModule]);
   const hrTotalOperationsRef = useRef(null);
   const hrLateArrivalsRef = useRef(null);
   
@@ -481,10 +496,10 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
         chartsInstanceRef.current.payrollBar = new window.Chart(ctxPay, {
           type: 'bar',
           data: {
-            labels: ['Dec', 'Jan', 'Feb', 'Mar', 'Apr', 'May'],
+            labels: payrollTrend.map(r => r.label),
             datasets: [{
-              label: 'Payroll Spent (₹)',
-              data: [420000, 450000, 450000, 480000, 490000, 510000],
+              label: 'Net pay (₹, locked and approved runs)',
+              data: payrollTrend.map(r => r.net),
               backgroundColor: themeColor('--chart-1', 0.8)
             }]
           },
@@ -492,7 +507,7 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
         });
       }
     }
-  }, [currentModule, employees, timesheets, leaves]);
+  }, [currentModule, employees, timesheets, leaves, payrollTrend]);
 
   // Clock in/out Shift Stopwatch and Persistent Shift Tracking
   const now = new Date();
@@ -683,32 +698,6 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
     }
   };
 
-  const getSalaryDetails = (role) => {
-    let basic = 65000;
-    const lowerRole = (role || '').toLowerCase();
-    if (lowerRole.includes('director') || lowerRole === 'hr') {
-      basic = 95000;
-    } else if (lowerRole.includes('lead') || lowerRole.includes('manager')) {
-      basic = 80000;
-    } else if (lowerRole.includes('senior') || lowerRole.includes('analyst')) {
-      basic = 70000;
-    } else if (lowerRole.includes('engineer') || lowerRole.includes('developer')) {
-      basic = 65000;
-    }
-    
-    const hra = 15000;
-    const other = 5000;
-    const gross = basic + hra + other;
-    
-    const pf = Math.round(basic * 0.12);
-    const profTax = 200;
-    const tds = Math.round(gross * 0.10);
-    const deductions = pf + profTax + tds;
-    
-    const net = gross - deductions;
-    
-    return { basic, hra, other, gross, pf, profTax, tds, deductions, net };
-  };
 
   const triggerAvatarUpload = (empId) => {
     setUploadTargetEmpId(empId);
@@ -1898,85 +1887,7 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
       {/* Payroll Hub Module */}
       {(currentModule === 'payroll-management' || currentModule === 'payroll-processing') && (
         <section id="hr-mod-payroll-management" className="hr-module">
-          <div className="dashboard-layout">
-            <div>
-              <div className="card">
-                <div className="card-title">Payslip & Salary Dispatcher</div>
-                <form onSubmit={(e) => {
-                  e.preventDefault();
-                  const targetEmp = employees.find(emp => emp.id === payslipEmpSelect);
-                  if (targetEmp) {
-                    setSelectedEmpForPayslip(targetEmp);
-                    setPayslipActive(true);
-                    showToast(`Payslip generated successfully for ${targetEmp.name} (${payslipMonth})!`, 'success');
-                  }
-                }}>
-                  <div className="form-group">
-                    <label>Select Employee</label>
-                    <select className="form-control" value={payslipEmpSelect} onChange={(e) => setPayslipEmpSelect(e.target.value)}>
-                      {employees.map(emp => (
-                        <option key={emp.id} value={emp.id}>{emp.name} ({emp.id})</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="form-group">
-                    <label>Payment Cycle Month</label>
-                    <select className="form-control" value={payslipMonth} onChange={(e) => setPayslipMonth(e.target.value)}>
-                      <option value="May 2026">May 2026</option>
-                      <option value="April 2026">April 2026</option>
-                      <option value="March 2026">March 2026</option>
-                    </select>
-                  </div>
-                  <button type="submit" className="btn btn-primary" style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
-                    <i className="fa-solid fa-file-invoice-dollar"></i> Generate Payslip
-                  </button>
-                </form>
-              </div>
-
-              <div className="card">
-                <div className="card-title">Corporate Bank & Tax Policies</div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '0.875rem' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span>Disbursal Bank</span><strong>HDFC Bank Core</strong>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span>Provident Fund (PF)</span><strong>12% Employee / 12% Employer</strong>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span>Corporate TDS Rate</span><strong>Dynamic (Slab Based)</strong>
-                  </div>
-                </div>
-              </div>
-            </div>
-            
-            <div>
-              <div className="card">
-                <div className="card-title">Salary & Parent Status Audit Roster</div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  {employees.filter(e => e.status === 'Approved').map(emp => {
-                    const sal = getSalaryDetails(emp.role);
-                    return (
-                      <div key={emp.id} style={{ padding: '15px', border: '1px solid hsl(var(--border))', borderRadius: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <div>
-                          <strong>{emp.name}</strong>
-                          <div style={{ color: 'var(--text-secondary)', fontSize: '0.75rem', marginTop: '2px' }}>
-                            Dept: {emp.dept} | Parent Status: {emp.parentStatus || 'No'}
-                          </div>
-                        </div>
-                        <div style={{ textAlign: 'right' }}>
-                          <span style={{ fontWeight: 700, color: 'hsl(var(--primary))', display: 'block' }}>₹{sal.net.toLocaleString()}</span>
-                          <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>Net Disbursed</span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                  {employees.filter(e => e.status === 'Approved').length === 0 && (
-                    <div style={{ color: 'var(--text-secondary)' }}>No approved employees available.</div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
+          <PayrollHub />
         </section>
       )}
 
@@ -1994,7 +1905,8 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
             {FEATURES.payroll && (
               <div className="card">
                 <div className="card-title">Payroll Expenditure by Month (₹ Values)</div>
-                <div className="chart-container">
+                {payrollTrend.length === 0 && <p style={{ fontSize: '0.85rem', color: 'hsl(var(--muted-foreground))' }}>No approved payroll runs yet.</p>}
+                <div className="chart-container" style={payrollTrend.length === 0 ? { display: 'none' } : undefined}>
                   <canvas ref={hrPayrollBarRef}></canvas>
                 </div>
               </div>
@@ -2741,13 +2653,9 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
                     <input type="text" className="form-control" defaultValue="HR O HR Portal" />
                   </div>
                   {FEATURES.payroll && (
-                  <div className="form-group" style={{ marginTop: '16px' }}>
-                    <label>Automatic Payslip Release Date</label>
-                    <select className="form-control" defaultValue="1st of every Month">
-                      <option>1st of every Month</option>
-                      <option>30th of every Month</option>
-                    </select>
-                  </div>
+                  <p style={{ marginTop: '16px', fontSize: '0.85rem', color: 'hsl(var(--muted-foreground))' }}>
+                    Payslips are released to employees when HR locks a month in Operations → Payroll Hub.
+                  </p>
                   )}
                   <div className="form-group" style={{ marginTop: '16px', marginBottom: '20px' }}>
                     <label style={{ display: 'block', marginBottom: '8px', fontWeight: 600 }}>Navbar Color Theme</label>
@@ -2854,15 +2762,6 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
       leaves={leaves}
     />
 
-    {FEATURES.payroll && (
-    <PayslipModal
-      active={payslipActive}
-      onClose={() => setPayslipActive(false)}
-      employee={selectedEmpForPayslip}
-      month={payslipMonth}
-      showToast={showToast}
-    />
-    )}
 
     <AddWalkinModal
       active={walkinActive}

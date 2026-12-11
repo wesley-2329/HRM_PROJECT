@@ -1,7 +1,7 @@
 // Modules that are switched off. Their code is kept; set a flag to true once the module has real data behind it.
-// payroll: no salary/CTC data model exists yet, so payslips would be invented figures.
+// payroll: on. Salary structures, payroll runs and payslips are stored on the server (backend/routes/payroll.js).
 export const FEATURES = {
-  payroll: false
+  payroll: true
 };
 
 export const PAYROLL_MODULES = ['payroll-management', 'payroll-processing', 'emp-payroll', 'emp-payslips', 'emp-expenses'];

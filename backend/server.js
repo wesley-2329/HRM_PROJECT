@@ -179,6 +179,9 @@ app.use('/api/training', trainingRoute.default || trainingRoute);
 const budgetRoute = require('./routes/budget');
 app.use('/api/budget', budgetRoute.default || budgetRoute);
 
+const payrollRoute = require('./routes/payroll');
+app.use('/api/payroll', payrollRoute);
+
 const complianceRoute = require('./routes/compliance');
 app.use('/api/compliance', complianceRoute.default || complianceRoute);
 
