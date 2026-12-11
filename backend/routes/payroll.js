@@ -1,6 +1,7 @@
 // Payroll v1: salary structures, statutory rules, monthly runs, payslips.
 // HR manages everything; an employee can read only their own structure and their payslips from locked runs.
 const express = require('express');
+const mongoose = require('mongoose');
 const router = express.Router();
 const Employee = require('../models/Employee');
 const SalaryStructure = require('../models/SalaryStructure');
@@ -17,6 +18,11 @@ const myId = (req) => String(req.user?.id || '');
 const mask = (acct) => (acct ? `XXXX${String(acct).slice(-4)}` : '');
 const num = (v) => (v === '' || v === null || v === undefined ? undefined : Number(v));
 const bad = (res, message, status = 400) => res.status(status).json({ message });
+
+// Malformed ids answer 404 instead of a database cast error
+for (const p of ['id', 'entryId']) {
+  router.param(p, (req, res, next, value) => (mongoose.isValidObjectId(value) ? next() : res.status(404).json({ message: 'Not found' })));
+}
 
 // ---------- Rules ----------
 
@@ -274,7 +280,7 @@ router.put('/runs/:id/entries/:entryId', protect, adminOnly, async (req, res, ne
     const entry = await PayrollEntry.findOne({ _id: req.params.entryId, runId: run._id });
     if (!entry) return bad(res, 'Employee entry not found in this run', 404);
     const b = req.body || {};
-    const inputs = { ...(entry.inputs?.toObject ? entry.inputs.toObject() : entry.inputs) };
+    const inputs = { ...(entry.toObject().inputs || {}) };
     for (const k of ENTRY_INPUTS) {
       if (b[k] === undefined) continue;
       const v = Number(b[k] === '' ? 0 : b[k]);

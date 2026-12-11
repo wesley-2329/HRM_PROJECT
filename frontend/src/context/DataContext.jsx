@@ -482,12 +482,16 @@ export const DataProvider = ({ children }) => {
     const isLocalhost = typeof window !== 'undefined' && window.location.hostname === 'localhost';
     const socketUrl = customSocketUrl || (isLocalhost ? 'http://localhost:5001' : null);
 
-    // No socket server (Vercel serverless or any other domain): poll notifications every 30s instead
+    // No socket server (Vercel serverless): poll notifications every 2 minutes, only while the tab is visible,
+    // and once immediately when the user comes back to the tab. 30 s polling cost ~20M calls/month at 1,000 users.
     if (!socketUrl) {
+      const POLL_MS = 120000;
       const pollInterval = setInterval(() => {
-        fetchNotifications();
-      }, 30000);
-      return () => clearInterval(pollInterval);
+        if (document.visibilityState === 'visible') fetchNotifications();
+      }, POLL_MS);
+      const onVisible = () => { if (document.visibilityState === 'visible') fetchNotifications(); };
+      document.addEventListener('visibilitychange', onVisible);
+      return () => { clearInterval(pollInterval); document.removeEventListener('visibilitychange', onVisible); };
     }
 
     let socket;
