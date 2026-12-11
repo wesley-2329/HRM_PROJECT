@@ -274,6 +274,13 @@ router.get('/helpdesk', protect, async (req, res, next) => {
 });
 
 // Create Helpdesk Ticket
+
+// Ids an employee can appear under in raisedBy.id / requestedBy.id (custom id, employeeId or ObjectId).
+const ownIds = (user) => [user?.employeeId, user?.id, user?._id && user._id.toString()].filter(Boolean).map(String);
+
+const HELPDESK_STATUSES = ['Open', 'Assigned', 'In Progress', 'On Hold', 'Resolved', 'Closed'];
+const WELFARE_HR_STATUSES = ['HR Verified', 'Management Approved', 'Benefit Issued', 'Rejected'];
+
 router.post('/helpdesk', protect, async (req, res, next) => {
   try {
     const { subject, description, category, subcategory, priority } = req.body;
@@ -352,6 +359,28 @@ router.post('/helpdesk', protect, async (req, res, next) => {
 });
 
 // Update Ticket Status / Assign / Resolve / Rate
+// @route   PUT /api/engagement/helpdesk/:id/withdraw
+// @desc    The employee who raised a ticket withdraws it while it is still open (Bug 083)
+router.put('/helpdesk/:id/withdraw', protect, async (req, res, next) => {
+  try {
+    const ticket = await HelpdeskTicket.findById(req.params.id);
+    if (!ticket) return res.status(404).json({ message: 'Ticket not found' });
+    if (!ownIds(req.user).includes(String(ticket.raisedBy?.id))) {
+      return res.status(403).json({ message: 'You can only withdraw tickets you raised.' });
+    }
+    if (['Resolved', 'Closed'].includes(ticket.status)) {
+      return res.status(409).json({ message: `This ticket is already ${ticket.status.toLowerCase()}.` });
+    }
+    const prevStatus = ticket.status;
+    ticket.status = 'Closed';
+    ticket.resolutionNotes = ticket.resolutionNotes || 'Withdrawn by the employee who raised it.';
+    ticket.history.push({ action: 'Withdrawn', actor: req.user.name, comment: (req.body?.reason || 'Withdrawn by requester').toString().slice(0, 500) });
+    await ticket.save();
+    await logAudit(req, 'Helpdesk', ticket.ticketId, 'Withdraw', prevStatus, ticket.status, 'Withdrawn by requester');
+    res.json(ticket);
+  } catch (err) { next(err); }
+});
+
 router.put('/helpdesk/:id', protect, adminOnly, async (req, res, next) => {
   try {
     const ticket = await HelpdeskTicket.findById(req.params.id);
@@ -359,6 +388,9 @@ router.put('/helpdesk/:id', protect, adminOnly, async (req, res, next) => {
 
     const prevStatus = ticket.status;
     const { assignedTo, status, resolutionNotes, rating } = req.body;
+    if (status && !HELPDESK_STATUSES.includes(status)) {
+      return res.status(400).json({ message: `Unknown ticket status "${status}".` });
+    }
 
     if (assignedTo) ticket.assignedTo = assignedTo;
     if (status) ticket.status = status;
@@ -480,6 +512,26 @@ router.post('/welfare', protect, async (req, res, next) => {
 });
 
 // Approve / Verify Welfare Request
+// @route   PUT /api/engagement/welfare/:id/withdraw
+// @desc    The requester withdraws a welfare request before HR acts on it (Bug 085)
+router.put('/welfare/:id/withdraw', protect, async (req, res, next) => {
+  try {
+    const reqItem = await WelfareRequest.findById(req.params.id);
+    if (!reqItem) return res.status(404).json({ message: 'Welfare request not found' });
+    if (!ownIds(req.user).includes(String(reqItem.requestedBy?.id))) {
+      return res.status(403).json({ message: 'You can only withdraw your own requests.' });
+    }
+    if (reqItem.status !== 'Submitted') {
+      return res.status(409).json({ message: `HR has already acted on this request (${reqItem.status}).` });
+    }
+    reqItem.status = 'Withdrawn';
+    reqItem.history.push({ status: 'Withdrawn', updatedBy: req.user.name, remarks: 'Withdrawn by requester' });
+    await reqItem.save();
+    await logAudit(req, 'Welfare', reqItem.requestId, 'Withdraw', 'Submitted', 'Withdrawn', 'Withdrawn by requester');
+    res.json(reqItem);
+  } catch (err) { next(err); }
+});
+
 router.put('/welfare/:id/status', protect, adminOnly, async (req, res, next) => {
   try {
     const reqItem = await WelfareRequest.findById(req.params.id);
@@ -487,6 +539,12 @@ router.put('/welfare/:id/status', protect, adminOnly, async (req, res, next) => 
 
     const prevStatus = reqItem.status;
     const { status, approvalRemarks } = req.body;
+    if (!status || !WELFARE_HR_STATUSES.includes(status)) {
+      return res.status(400).json({ message: 'Choose a valid status: ' + WELFARE_HR_STATUSES.join(', ') + '.' });
+    }
+    if (['Benefit Issued', 'Rejected', 'Withdrawn'].includes(prevStatus)) {
+      return res.status(409).json({ message: `This request is already ${prevStatus.toLowerCase()} and cannot change.` });
+    }
 
     if (status) reqItem.status = status;
     if (approvalRemarks) reqItem.approvalRemarks = approvalRemarks;

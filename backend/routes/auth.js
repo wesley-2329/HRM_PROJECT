@@ -1,4 +1,5 @@
 const express = require('express');
+const { rejectInvalid, normalise } = require('../utils/validators');
 const router = express.Router();
 const mongoose = require('mongoose');
 const jwt = require('jsonwebtoken');
@@ -86,6 +87,14 @@ router.post('/register', async (req, res, next) => {
   if (!email || password.length < 6) {
     return res.status(400).json({ message: 'A valid email and a password of at least 6 characters are required.' });
   }
+  // Bugs 086, 087: the registration form must not accept a 15-digit Aadhaar or an 11+ digit phone
+  if (rejectInvalid(res, {
+    name: ['text', name, { required: true, label: 'Full name' }],
+    email: ['email', email, { required: true }],
+    phone: ['phone', phone, { required: true, label: 'Phone number' }],
+    aadhaar: ['aadhaar', aadhaar, { required: true, label: 'Aadhaar' }],
+    role: ['text', role, { label: 'Role' }]
+  })) return;
 
   try {
     const userExists = await Employee.findOne({ email });
@@ -117,8 +126,8 @@ router.post('/register', async (req, res, next) => {
       dept,
       role: 'employee', // never trust a self-chosen role; the form's "Role" field is a job title
       designation: role,
-      aadhaar,
-      phone,
+      aadhaar: normalise.aadhaar(aadhaar),
+      phone: normalise.phone(phone),
       joined: joined || new Date().toISOString().split('T')[0],
       status: 'Approved',
       parentStatus: req.body.parentStatus || 'No'
@@ -146,16 +155,6 @@ router.get('/me', protect, async (req, res, next) => {
       try {
         employee = await Employee.findOne({ id: req.user.id }).select('-password');
       } catch (e) {}
-    }
-    if (!employee) {
-      const { mockEmployees } = require('../config/mock_data');
-      if (mockEmployees && mockEmployees.length > 0) {
-        employee = mockEmployees.find(e =>
-          (req.user?.id && e.id === req.user.id) ||
-          (req.user?._id && e._id === req.user._id) ||
-          (req.user?.email && e.email && e.email.toLowerCase() === req.user.email.toLowerCase())
-        );
-      }
     }
     if (employee) {
       return res.json(employee);

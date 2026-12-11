@@ -2446,7 +2446,7 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
                     </div>
                     <div>
                       <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Phone Number</label>
-                      <input type="text" className="form-control" value={profilePhone} onChange={(e) => setProfilePhone(e.target.value)} readOnly={!profileEditing} style={{ marginTop: '4px' }} />
+                      <input type="text" className="form-control" value={profilePhone} onChange={(e) => setProfilePhone(e.target.value.replace(/\D/g, "").slice(0, 10))} inputMode="numeric" maxLength={10} readOnly={!profileEditing} style={{ marginTop: '4px' }} />
                     </div>
                     <div>
                       <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Door / Flat No</label>

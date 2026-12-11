@@ -5,27 +5,16 @@ const Employee = require('../models/Employee');
 const { protect, adminOnly } = require('../middleware/auth');
 const { uploadToCloudinary } = require('../utils/cloudinary');
 const { saveUpload, uploadFileFilter, UPLOAD_MAX_BYTES } = require('../utils/gridStore');
+const { rejectInvalid } = require('../utils/validators');
 
-const ensureEmployeesSeeded = async () => {
-  try {
-    const count = await Employee.countDocuments({});
-    if (count === 0) {
-      const { mockEmployees } = require('../config/mock_data');
-      if (mockEmployees && mockEmployees.length > 0) {
-        await Employee.insertMany(mockEmployees);
-      }
-    }
-  } catch (e) {
-    console.error('Error auto-seeding employees:', e.message);
-  }
-};
+// (Removed: an empty employee collection used to be filled with sample people from config/mock_data.js.
+// A new company's database must start empty; demo data comes only from the explicit seed scripts.)
 
 // @route   GET /api/employees
 // @desc    Get all employees
 // @access  Private/HR only
 router.get('/', protect, adminOnly, async (req, res, next) => {
   try {
-    await ensureEmployeesSeeded();
     const employees = await Employee.find({}).select('-password');
     res.json(employees);
   } catch (error) { next(error); }
@@ -36,7 +25,6 @@ router.get('/', protect, adminOnly, async (req, res, next) => {
 // @access  Private
 router.get('/public', protect, async (req, res, next) => {
   try {
-    await ensureEmployeesSeeded();
     const list = await Employee.find({ status: 'Approved' }).select('id name role dept teamLeadId isTeamLead avatar gender designation functionalManagerId branch businessUnit grade');
     res.json(list);
   } catch (error) { next(error); }
@@ -218,6 +206,12 @@ router.put('/:id', protect, async (req, res, next) => {
     }
 
     const setPayload = {};
+
+    if (rejectInvalid(res, {
+      phone: ['phone', req.body.phone],
+      aadhaar: ['aadhaar', req.body.aadhaar],
+      email: ['email', req.body.email]
+    })) return;
 
     if (isHr) {
       if (req.body.role !== undefined && !hasLetters(req.body.role)) return res.status(400).json({ message: DESIGNATION_MSG });
@@ -405,18 +399,7 @@ router.post('/upload-avatar', protect, upload.single('avatar'), async (req, res,
           employee = await Employee.findOne({ email: req.user.email });
         }
       } catch (dbErr) {
-        console.warn('DB lookup failed in upload-avatar, falling back to mockEmployees:', dbErr.message);
-      }
-    }
-
-    if (!employee) {
-      const { mockEmployees } = require('../config/mock_data');
-      if (mockEmployees && mockEmployees.length > 0) {
-        employee = mockEmployees.find(e =>
-          (targetEmpId && (e.id === targetEmpId || e._id === targetEmpId || (e.email && e.email.toLowerCase() === String(targetEmpId).toLowerCase()))) ||
-          (req.user?.email && e.email && e.email.toLowerCase() === req.user.email.toLowerCase()) ||
-          (req.user?.id && e.id === req.user.id)
-        );
+        console.warn('DB lookup failed in upload-avatar:', dbErr.message);
       }
     }
 

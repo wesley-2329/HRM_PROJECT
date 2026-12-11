@@ -382,37 +382,6 @@ router.get(['/documents/:id/download', '/documents/:id/download/:versionNumber']
       });
     }
 
-    // Mock document fallback for simulated demo/test records
-    if (!doc && String(req.params.id).startsWith('mock-')) {
-      const mockDocs = [
-        {
-          _id: 'mock-doc1',
-          documentName: 'Aadhaar Card Copy',
-          category: 'Identity',
-          employeeId: req.user.id,
-          employeeName: req.user.name,
-          versions: [{ versionNumber: 1, fileName: 'Aadhaar_Card_Copy.pdf', filePath: '' }]
-        },
-        {
-          _id: 'mock-doc2',
-          documentName: 'PAN Card Copy',
-          category: 'Identity',
-          employeeId: req.user.id,
-          employeeName: req.user.name,
-          versions: [{ versionNumber: 1, fileName: 'PAN_Card_Copy.pdf', filePath: '' }]
-        },
-        {
-          _id: 'mock-doc3',
-          documentName: 'Academic Graduation Certificate',
-          category: 'Academic',
-          employeeId: req.user.id,
-          employeeName: req.user.name,
-          versions: [{ versionNumber: 1, fileName: 'Graduation_Certificate.pdf', filePath: '' }]
-        }
-      ];
-      doc = mockDocs.find(d => d._id === req.params.id);
-    }
-
     if (!doc) {
       return res.status(404).json({ message: 'Document not found' });
     }

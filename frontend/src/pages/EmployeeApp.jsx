@@ -4,6 +4,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { DataContext } from '../context/DataContext';
 import { AuthContext } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
+import { useConfirm } from '../components/ConfirmDialog';
 import api from '../api';
 import { formatTimeString, formatDateString, formatDateTimeString } from '../utils/dateUtils';
 import secureVaultIllustration from '../assets/secure_vault_illustration.jpg';
@@ -75,6 +76,7 @@ const EmployeeApp = ({ currentModule, setCurrentModule }) => {
   const user = (authUser?.role === 'hr' && id) ? (employees.find(e => e.id === id) || authUser) : authUser;
 
   const { showToast } = useToast();
+  const confirm = useConfirm();
 
   const getEmpRouteHash = () => {
     if (id) return id;
@@ -1334,14 +1336,24 @@ const EmployeeApp = ({ currentModule, setCurrentModule }) => {
     }
   };
 
+  // Bug 084: ask before cancelling, so one wrong click doesn't cancel the request
   const handleCancelLeave = async (id) => {
+    const leave = leaves.find(l => l._id === id);
+    const range = leave ? ` (${formatDateString(leave.start)} to ${formatDateString(leave.end)})` : '';
+    const ok = await confirm({
+      title: 'Cancel leave request',
+      message: <>Are you sure you want to cancel this leave request{range}?</>,
+      confirmText: 'Yes, Cancel Leave',
+      cancelText: 'No, Keep It'
+    });
+    if (!ok) return;
     try {
       await api.delete(`/leaves/${id}`);
       showToast('Leave request cancelled.', 'info');
       setLeaves(prev => prev.filter(l => l._id !== id));
       fetchLeaves();
     } catch (err) {
-      showToast('Error cancelling leave request.', 'error');
+      showToast(err.response?.data?.message || 'Error cancelling leave request.', 'error');
     }
   };
 
@@ -2244,7 +2256,7 @@ const EmployeeApp = ({ currentModule, setCurrentModule }) => {
                       </div>
                       <div>
                         <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Phone Number</label>
-                        <input type="text" className="form-control" value={profilePhone} onChange={(e) => setProfilePhone(e.target.value)} readOnly={!profileEditing} style={{ marginTop: '4px' }} />
+                        <input type="text" className="form-control" value={profilePhone} onChange={(e) => setProfilePhone(e.target.value.replace(/\D/g, "").slice(0, 10))} inputMode="numeric" maxLength={10} readOnly={!profileEditing} style={{ marginTop: '4px' }} />
                       </div>
                       <div>
                         <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Door / Flat No</label>

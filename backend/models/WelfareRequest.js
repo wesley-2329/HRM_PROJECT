@@ -21,7 +21,7 @@ const WelfareRequestSchema = new mongoose.Schema({
   },
   status: {
     type: String,
-    enum: ['Submitted', 'HR Verified', 'Management Approved', 'Benefit Issued', 'Rejected'],
+    enum: ['Submitted', 'HR Verified', 'Management Approved', 'Benefit Issued', 'Rejected', 'Withdrawn'],
     default: 'Submitted'
   },
   approvalRemarks: { type: String, default: '' },

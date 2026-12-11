@@ -4,6 +4,7 @@ import { AuthContext } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 import { motion } from 'framer-motion';
 import hrorbitLogo from '../assets/hrorbit_logo.png';
+import { validate } from '../utils/validators';
 
 const LoginGateway = () => {
   const { login, register } = useContext(AuthContext);
@@ -63,6 +64,19 @@ const LoginGateway = () => {
   const handleSignUpSubmit = async (e) => {
     e.preventDefault();
     setAuthError('');
+
+    // Bugs 086, 087: block invalid Aadhaar / phone before sending (the server checks again)
+    const fieldErrors = validate({
+      'Full name': ['text', signupName, { required: true }],
+      Aadhaar: ['aadhaar', signupAadhaar, { required: true }],
+      Phone: ['phone', signupPhone, { required: true }]
+    });
+    const firstError = Object.values(fieldErrors)[0];
+    if (firstError) {
+      setAuthError(firstError);
+      showToast(firstError, 'error');
+      return;
+    }
 
     if (signupPassword !== signupConfirmPassword) {
       setAuthError('Passwords do not match.');
@@ -570,8 +584,12 @@ const LoginGateway = () => {
                         type="text"
                         className="form-control"
                         value={signupAadhaar}
-                        onChange={(e) => setSignupAadhaar(e.target.value)}
-                        placeholder="XXXX-XXXX-XXXX"
+                        onChange={(e) => setSignupAadhaar(e.target.value.replace(/\D/g, '').slice(0, 12))}
+                        placeholder="12 digits"
+                        inputMode="numeric"
+                        maxLength={12}
+                        pattern="\d{12}"
+                        title="Aadhaar must be exactly 12 digits"
                         required
                       />
                     </div>
@@ -581,8 +599,12 @@ const LoginGateway = () => {
                         type="text"
                         className="form-control"
                         value={signupPhone}
-                        onChange={(e) => setSignupPhone(e.target.value)}
-                        placeholder="+91 XXXXX"
+                        onChange={(e) => setSignupPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                        placeholder="10-digit mobile"
+                        inputMode="numeric"
+                        maxLength={10}
+                        pattern="\d{10}"
+                        title="Phone number must be exactly 10 digits"
                         required
                       />
                     </div>

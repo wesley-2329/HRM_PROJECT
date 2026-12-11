@@ -2,10 +2,15 @@ import React, { useState, useEffect, useContext, useRef } from 'react';
 import { AuthContext } from '../../context/AuthContext';
 import { useToast } from '../../components/Toast';
 import api from '../../api';
+import { useConfirm } from '../../components/ConfirmDialog';
 
 const EngagementModule = ({ searchQuery = '' }) => {
   const { user } = useContext(AuthContext);
   const { showToast } = useToast();
+  const confirm = useConfirm();
+  const isHR = user?.role === 'hr';
+  const myIds = [user?.employeeId, user?.id, user?._id].filter(Boolean).map(String);
+  const isMine = (who) => !!who && myIds.includes(String(who.id));
 
   const [activeTab, setActiveTab] = useState('overview');
   // Tab strip scrolls sideways when it does not fit; arrows show only when there is more to see
@@ -244,7 +249,7 @@ const EngagementModule = ({ searchQuery = '' }) => {
       setSelectedItem(null);
       fetchModuleData();
     } catch (err) {
-      showToast('Failed to update ticket status', 'error');
+      showToast(err.response?.data?.message || 'Failed to update ticket status', 'error');
     }
   };
 
@@ -312,7 +317,27 @@ const EngagementModule = ({ searchQuery = '' }) => {
       setSelectedItem(null);
       fetchModuleData();
     } catch (err) {
-      showToast('Failed to update welfare request', 'error');
+      showToast(err.response?.data?.message || 'Failed to update welfare request', 'error');
+    }
+  };
+
+  // Employee withdraws their own open ticket / submitted welfare request (Bugs 083, 085)
+  const handleWithdraw = async (kind, item) => {
+    const label = kind === 'helpdesk' ? `ticket ${item.ticketId}` : `welfare request ${item.requestId}`;
+    const ok = await confirm({
+      title: 'Withdraw request',
+      message: <>Withdraw <strong>{label}</strong>? HR will no longer act on it.</>,
+      confirmText: 'Yes, Withdraw',
+      cancelText: 'No',
+      irreversible: true
+    });
+    if (!ok) return;
+    try {
+      await api.put(`/engagement/${kind}/${item._id}/withdraw`);
+      showToast(`${kind === 'helpdesk' ? 'Ticket' : 'Welfare request'} withdrawn.`, 'success');
+      fetchModuleData();
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Could not withdraw. Please try again.', 'error');
     }
   };
 
@@ -779,13 +804,21 @@ const EngagementModule = ({ searchQuery = '' }) => {
                       </span>
                     </td>
                     <td style={{ padding: '12px' }}>
-                      <button className="btn btn-outline" style={{ padding: '4px 10px', fontSize: '0.8rem' }} onClick={() => {
-                        setSelectedItem(t);
-                        setActionStatus('Resolved');
-                        setStatusActionModal('resolve_hd');
-                      }}>
-                        Update
-                      </button>
+                      {isHR && t.status !== 'Closed' ? (
+                        <button className="btn btn-outline" style={{ padding: '4px 10px', fontSize: '0.8rem' }} onClick={() => {
+                          setSelectedItem(t);
+                          setActionStatus(t.status === 'Open' ? 'In Progress' : 'Resolved');
+                          setStatusActionModal('resolve_hd');
+                        }}>
+                          Update
+                        </button>
+                      ) : !isHR && isMine(t.raisedBy) && !['Resolved', 'Closed'].includes(t.status) ? (
+                        <button className="btn btn-outline" style={{ padding: '4px 10px', fontSize: '0.8rem' }} onClick={() => handleWithdraw('helpdesk', t)}>
+                          Withdraw
+                        </button>
+                      ) : (
+                        <span style={{ color: 'hsl(var(--muted-foreground))' }} title={isHR ? 'Closed tickets cannot change' : 'HR updates ticket status'}>--</span>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -857,19 +890,25 @@ const EngagementModule = ({ searchQuery = '' }) => {
                     <td style={{ padding: '12px', fontWeight: 700, color: '#10b981' }}>₹{w.amount?.toLocaleString()}</td>
                     <td style={{ padding: '12px', fontSize: '0.85rem' }}>{w.requestedBy?.name}</td>
                     <td style={{ padding: '12px' }}>
-                      <span className={`badge ${w.status === 'Benefit Issued' || w.status === 'Management Approved' ? 'badge-success' : 'badge-warning'}`}>
+                      <span className={`badge ${w.status === 'Benefit Issued' || w.status === 'Management Approved' ? 'badge-success' : (w.status === 'Rejected' || w.status === 'Withdrawn') ? 'badge-secondary' : 'badge-warning'}`}>
                         {w.status}
                       </span>
                     </td>
                     <td style={{ padding: '12px' }}>
-                      {user?.role === 'hr' && (
+                      {isHR && !['Benefit Issued', 'Rejected', 'Withdrawn'].includes(w.status) ? (
                         <button className="btn btn-outline" style={{ padding: '4px 10px', fontSize: '0.8rem' }} onClick={() => {
                           setSelectedItem(w);
-                          setActionStatus('Benefit Issued');
+                          setActionStatus(w.status === 'Submitted' ? 'HR Verified' : w.status === 'HR Verified' ? 'Management Approved' : 'Benefit Issued');
                           setStatusActionModal('approve_wel');
                         }}>
-                          Approve / Issue
+                          Update Status
                         </button>
+                      ) : !isHR && isMine(w.requestedBy) && w.status === 'Submitted' ? (
+                        <button className="btn btn-outline" style={{ padding: '4px 10px', fontSize: '0.8rem' }} onClick={() => handleWithdraw('welfare', w)}>
+                          Withdraw
+                        </button>
+                      ) : (
+                        <span style={{ color: 'hsl(var(--muted-foreground))' }} title={isHR ? 'Final status reached' : 'HR processes welfare requests'}>--</span>
                       )}
                     </td>
                   </tr>

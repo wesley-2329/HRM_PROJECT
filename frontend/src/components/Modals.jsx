@@ -896,7 +896,7 @@ export const AddWalkinModal = ({ active, onClose, onSubmit }) => {
           </div>
           <div className="form-group">
             <label>Mobile Number</label>
-            <input type="text" className="form-control" value={phone} onChange={(e) => setPhone(e.target.value)} required />
+            <input type="text" className="form-control" value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} inputMode="numeric" maxLength={10} pattern="\d{10}" title="Phone number must be exactly 10 digits" required />
           </div>
         </div>
 
