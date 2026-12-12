@@ -153,6 +153,17 @@ test('register stores email in lowercase so the user can log in', async () => {
   assert.strictEqual((await call('POST', '/api/auth/register', null, { name: 'x', email: 'case.test@test.local', password: 'casepass1', dept: 'x', aadhaar: '1', phone: '1' })).status, 400);
 });
 
+test('five failed sign-ins lock the account for 15 minutes', async () => {
+  await Employee.create({ id: 'T-LOCK', email: 't-lock@test.local', password: 'lockpass123', role: 'employee', name: 'T-LOCK', dept: 'Engineering', joined: '2024-01-01', aadhaar: '123412341234', phone: '9999999999', status: 'Approved' });
+  for (let i = 0; i < 5; i++) {
+    assert.strictEqual((await call('POST', '/api/auth/login', null, { email: 't-lock@test.local', password: 'wrong-' + i })).status, 401);
+  }
+  const locked = await call('POST', '/api/auth/login', null, { email: 't-lock@test.local', password: 'lockpass123' });
+  assert.strictEqual(locked.status, 429, 'correct password is refused while locked');
+  await mongoose.connection.collection('loginattempts').deleteMany({ key: 't-lock@test.local' });
+  assert.ok(await login('t-lock@test.local', 'lockpass123'), 'works again once the lock is cleared');
+});
+
 test('stored bcrypt hash does not work as a password', async () => {
   const u = await Employee.findOne({ id: 'T-EMP' });
   const r = await call('POST', '/api/auth/login', null, { email: 't-emp@test.local', password: u.password });
@@ -473,12 +484,24 @@ test('F&F settlement: simultaneous approve requests leave exactly one record per
   try {
     const body = { exitId: 'T-EXT-FNF', pendingSalary: 50000, leaveEncashmentAmount: 1000, gratuityAmount: 0 };
     const res = await Promise.all(Array.from({ length: 5 }, () => call('POST', '/api/exit/settlement/calculate', hr, body)));
-    assert.ok(res.every(r => r.status < 300), JSON.stringify(res.map(r => [r.status, r.data.message])));
+    // repeats are either handled by the route (2xx) or refused by the duplicate-submit guard (409 DUPLICATE_SUBMIT)
+    assert.ok(res.every(r => r.status < 300 || (r.status === 409 && r.data.code === 'DUPLICATE_SUBMIT')), JSON.stringify(res.map(r => [r.status, r.data.message])));
+    assert.ok(res.some(r => r.status < 300), 'the first request is processed');
     assert.strictEqual(await F.countDocuments({ exitId: 'T-EXT-FNF' }), 1, 'one settlement');
   } finally {
     await E.deleteMany({ exitId: 'T-EXT-FNF' });
     await F.deleteMany({ exitId: 'T-EXT-FNF' });
   }
+});
+
+test('duplicate-submit guard: the same create request twice within 5 s runs once', async () => {
+  const body = { title: 'T-DUP task ' + Date.now(), project: 'T', priority: 'Low', due: '2026-12-31' };
+  const [a, b] = await Promise.all([call('POST', '/api/tasks', emp, body), call('POST', '/api/tasks', emp, body)]);
+  const statuses = [a.status, b.status].sort();
+  assert.ok(statuses[0] < 300, JSON.stringify([a.data, b.data]));
+  assert.strictEqual(statuses[1], 409);
+  assert.strictEqual([a, b].find(r => r.status === 409).data.code, 'DUPLICATE_SUBMIT');
+  await mongoose.connection.collection('tasks').deleteMany({ title: /^T-DUP task/ });
 });
 
 test('recruitment lists: candidate email/phone visible to HR only', async () => {

@@ -33,4 +33,8 @@ const LeaveSchema = new mongoose.Schema({
   }
 }, { timestamps: true });
 
+// Hot queries: an employee's leaves, HR's pending list
+LeaveSchema.index({ empId: 1, status: 1 });
+LeaveSchema.index({ status: 1, createdAt: -1 });
+
 module.exports = mongoose.model('Leave', LeaveSchema);

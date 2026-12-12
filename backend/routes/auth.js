@@ -1,5 +1,6 @@
 const express = require('express');
 const { rejectInvalid, normalise } = require('../utils/validators');
+const LoginAttempt = require('../models/LoginAttempt');
 const router = express.Router();
 const mongoose = require('mongoose');
 const jwt = require('jsonwebtoken');
@@ -20,6 +21,23 @@ const generateToken = (id) => {
   });
 };
 
+
+// Brute-force protection: 5 failed sign-ins for one email within 15 minutes lock it for 15 minutes.
+const MAX_FAILURES = 5, WINDOW_MS = 15 * 60 * 1000, LOCK_MS = 15 * 60 * 1000;
+const recordFailure = async (key) => {
+  try {
+    const now = new Date();
+    const a = await LoginAttempt.findOne({ key });
+    if (!a || now - a.windowStart > WINDOW_MS) {
+      await LoginAttempt.updateOne({ key }, { failures: 1, windowStart: now, lockedUntil: null }, { upsert: true });
+      return;
+    }
+    a.failures += 1;
+    if (a.failures >= MAX_FAILURES) a.lockedUntil = new Date(now.getTime() + LOCK_MS);
+    await a.save();
+  } catch (e) { /* never block sign-in on the counter itself */ }
+};
+
 router.post('/login', async (req, res, next) => {
   const { email, password, role } = req.body || {};
   const lowerEmail = email ? email.toLowerCase().trim() : '';
@@ -32,6 +50,12 @@ router.post('/login', async (req, res, next) => {
   if (mongoose.connection.readyState !== 1) {
     return res.status(503).json({ message: 'Authentication service temporarily unavailable, please retry' });
   }
+  const attempt = await LoginAttempt.findOne({ key: lowerEmail }).lean().catch(() => null);
+  if (attempt?.lockedUntil && new Date(attempt.lockedUntil) > new Date()) {
+    const mins = Math.ceil((new Date(attempt.lockedUntil) - Date.now()) / 60000);
+    return res.status(429).json({ message: `Too many failed sign-ins. Try again in ${mins} minute${mins === 1 ? '' : 's'}.` });
+  }
+
 
   let employee = null;
   if (role) {
@@ -51,6 +75,7 @@ router.post('/login', async (req, res, next) => {
   }
 
   if (!employee) {
+    await recordFailure(lowerEmail);
     return res.status(401).json({ message: 'Account not found. Please Sign Up first.' });
   }
 
@@ -61,8 +86,10 @@ router.post('/login', async (req, res, next) => {
   const isPassCorrect = isBcryptMatch || (isLegacyPlain && trimmedPassword === employee.password);
 
   if (!isPassCorrect) {
+    await recordFailure(lowerEmail);
     return res.status(401).json({ message: 'Invalid password. Please check your credentials.' });
   }
+  if (attempt) await LoginAttempt.deleteOne({ key: lowerEmail }).catch(() => {});
 
   // Self-registered accounts wait for HR approval (REGISTRATION_MODE=approval, the default)
   if (employee.selfRegistered && employee.status === 'Pending') {

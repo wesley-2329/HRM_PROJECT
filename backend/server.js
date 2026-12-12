@@ -48,8 +48,18 @@ if (fs.existsSync('/tmp/uploads')) {
 app.get('/uploads/*', serveUpload);
 
 // Middleware
-app.use(cors());
-app.use(express.json());
+// CORS: set ALLOWED_ORIGINS (comma-separated) in production to accept only your own sites; unset = any origin
+const allowedOrigins = String(process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
+app.use(cors(allowedOrigins.length ? { origin: (origin, cb) => cb(null, !origin || allowedOrigins.includes(origin)) } : {}));
+// Basic security headers for every API response
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Strict-Transport-Security', 'max-age=15552000; includeSubDomains');
+  next();
+});
+app.use(express.json({ limit: '1mb' }));
 
 // Offline handling: while the DB is down, API calls answer 503 with X-Data-Source: fallback,
 // which drives the frontend offline banner. No client-supplied state is ever applied.
@@ -74,6 +84,9 @@ app.use(async (req, res, next) => {
   }
   next();
 });
+
+// Refuse a repeat of the same create request within 5 s (double clicks); runs once the database is ready
+app.use(require('./middleware/duplicateGuard'));
 
 // Pass Socket.io instance to request
 app.use((req, res, next) => {

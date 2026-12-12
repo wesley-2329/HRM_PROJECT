@@ -90,4 +90,7 @@ TimesheetSchema.index(
   { unique: true, partialFilterExpression: { status: 'Active Shift' } }
 );
 
+// Attendance history and payroll look-ups by employee and day
+TimesheetSchema.index({ empId: 1, date: -1 });
+
 module.exports = mongoose.model('Timesheet', TimesheetSchema);
