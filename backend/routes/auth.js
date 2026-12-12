@@ -64,6 +64,14 @@ router.post('/login', async (req, res, next) => {
     return res.status(401).json({ message: 'Invalid password. Please check your credentials.' });
   }
 
+  // Self-registered accounts wait for HR approval (REGISTRATION_MODE=approval, the default)
+  if (employee.selfRegistered && employee.status === 'Pending') {
+    return res.status(403).json({ message: 'Your account is waiting for HR approval. You can sign in once HR approves it.' });
+  }
+  if (employee.selfRegistered && employee.status === 'Rejected') {
+    return res.status(403).json({ message: 'Your registration was not approved. Please contact HR.' });
+  }
+
   return res.json({
     _id: employee._id,
     id: employee.id,
@@ -80,6 +88,7 @@ router.post('/login', async (req, res, next) => {
 // @desc    Register a new employee (Pending status)
 // @access  Public
 router.post('/register', async (req, res, next) => {
+  const registrationOpen = String(process.env.REGISTRATION_MODE || 'approval').toLowerCase() === 'open';
   const { name, dept, role, aadhaar, phone, joined } = req.body;
   const email = String(req.body.email || '').toLowerCase().trim();
   const password = String(req.body.password || '').trim(); // login trims too
@@ -129,13 +138,19 @@ router.post('/register', async (req, res, next) => {
       aadhaar: normalise.aadhaar(aadhaar),
       phone: normalise.phone(phone),
       joined: joined || new Date().toISOString().split('T')[0],
-      status: 'Approved',
+      // Anyone on the internet can reach this form, so by default HR must approve the account first.
+      // Set REGISTRATION_MODE=open to approve self-registrations immediately (demo sites).
+      status: registrationOpen ? 'Approved' : 'Pending',
+      selfRegistered: true,
       parentStatus: req.body.parentStatus || 'No'
     });
 
     res.status(201).json({
-      message: 'Registration successful! You can now login.',
-      id: employee.id
+      message: registrationOpen
+        ? 'Registration successful! You can now log in.'
+        : 'Registration received. HR will review it; you can log in once it is approved.',
+      id: employee.id,
+      status: employee.status
     });
   } catch (error) { next(error); }
 });

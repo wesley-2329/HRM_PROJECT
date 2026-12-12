@@ -144,6 +144,11 @@ test('register stores email in lowercase so the user can log in', async () => {
     name: 'Case Test', email: 'Case.Test@TEST.local', password: 'casepass1', dept: 'Engineering', aadhaar: '111122223333', phone: '9000000000'
   });
   assert.strictEqual(r.status, 201, JSON.stringify(r.data));
+  // Self-registered accounts wait for HR approval (REGISTRATION_MODE defaults to approval)
+  const pending = await call('POST', '/api/auth/login', null, { email: 'case.test@test.local', password: 'casepass1' });
+  assert.strictEqual(pending.status, 403, 'a pending registration cannot sign in');
+  assert.strictEqual((await call('PUT', `/api/employees/${r.data.id}/registration`, emp, { decision: 'approve' })).status, 403, 'employees cannot approve');
+  assert.strictEqual((await call('PUT', `/api/employees/${r.data.id}/registration`, hr, { decision: 'approve' })).status, 200);
   assert.ok(await login('case.test@test.local', 'casepass1'));
   assert.strictEqual((await call('POST', '/api/auth/register', null, { name: 'x', email: 'case.test@test.local', password: 'casepass1', dept: 'x', aadhaar: '1', phone: '1' })).status, 400);
 });

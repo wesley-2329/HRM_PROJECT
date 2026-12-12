@@ -215,6 +215,11 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
   const hrAttendanceByDayRef = useRef(null);
   const hrDeptDonutRef = useRef(null);
   const hrPayrollBarRef = useRef(null);
+  // Portal name chosen in System Settings (stored per browser)
+  useEffect(() => {
+    try { const n = localStorage.getItem('hrorbit-portal-name'); if (n) document.title = n; } catch { /* storage unavailable */ }
+  }, []);
+
   // Payroll Expenditure chart: real totals from the last 6 approved/locked payroll runs
   const [payrollTrend, setPayrollTrend] = useState([]);
   useEffect(() => {
@@ -1212,6 +1217,39 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
       {/* Employee Management Module */}
       {currentModule === 'employee-management' && (
         <section id="hr-mod-employee-management" className="hr-module">
+          {/* Self-registrations waiting for HR approval */}
+          {employees.some(e => e.selfRegistered && e.status === 'Pending') && (
+            <div className="card" style={{ marginBottom: '20px', borderLeft: '4px solid hsl(var(--warning))' }}>
+              <div className="card-title">Registrations waiting for approval</div>
+              <p style={{ marginTop: 0, fontSize: '0.85rem', color: 'hsl(var(--muted-foreground))' }}>These people signed up on the login page. They can sign in only after you approve them.</p>
+              <div className="table-responsive">
+                <table className="custom-table">
+                  <thead><tr><th>Name</th><th>Email</th><th>Department</th><th>Job title</th><th>Actions</th></tr></thead>
+                  <tbody>
+                    {employees.filter(e => e.selfRegistered && e.status === 'Pending').map(e => (
+                      <tr key={e.id}>
+                        <td>{e.name}<br /><span style={{ fontSize: '0.8rem', color: 'hsl(var(--muted-foreground))' }}>{e.id}</span></td>
+                        <td>{e.email}</td>
+                        <td>{e.dept}</td>
+                        <td>{e.designation || '--'}</td>
+                        <td style={{ whiteSpace: 'nowrap' }}>
+                          <button className="btn btn-primary" style={{ padding: '4px 10px', fontSize: '0.8rem', marginRight: 6 }} onClick={async () => {
+                            try { await api.put(`/employees/${e.id}/registration`, { decision: 'approve' }); showToast(`${e.name} approved and can now sign in.`, 'success'); if (fetchEmployees) fetchEmployees(); }
+                            catch (err) { showToast(err.response?.data?.message || 'Could not approve.', 'error'); }
+                          }}>Approve</button>
+                          <button className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '0.8rem' }} onClick={async () => {
+                            if (!(await confirm({ title: 'Reject registration', message: <>Reject the registration from <strong>{e.name}</strong> ({e.email})?</>, confirmText: 'Yes, Reject', cancelText: 'No' }))) return;
+                            try { await api.put(`/employees/${e.id}/registration`, { decision: 'reject' }); showToast(`Registration from ${e.name} rejected.`, 'info'); if (fetchEmployees) fetchEmployees(); }
+                            catch (err) { showToast(err.response?.data?.message || 'Could not reject.', 'error'); }
+                          }}>Reject</button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
           {/* Employee Directory Headcount Summary */}
           <div className="metric-grid" style={{ marginBottom: '20px' }}>
             <div className="metric-card primary" style={{ padding: '16px' }}>
@@ -2630,7 +2668,7 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
             <div className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
               <div className="card-title">System Settings & Safety</div>
               <p style={{ color: 'hsl(var(--text-secondary))', fontSize: '0.875rem', lineHeight: 1.5, marginBottom: '20px' }}>
-                Configure global settings, define automated payslip cycles, select header highlighting color themes, and update administrative credentials.
+                Set the portal name and navbar colour for this browser, and change your HR password. Payroll release settings live in Operations → Payroll Hub.
               </p>
               <img 
                 src={secureVaultIllustration || "/secure_vault_illustration.jpg"} 
@@ -2647,10 +2685,18 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
             <div>
               <div className="card">
                 <div className="card-title">System Settings</div>
-                <form onSubmit={(e) => { e.preventDefault(); showToast('Settings saved successfully.', 'success'); }}>
+                {/* Was a fake save (toast only). The portal name is now really applied: stored on this browser and used as the tab title. */}
+                <form onSubmit={(e) => {
+                  e.preventDefault();
+                  const name = String(new FormData(e.currentTarget).get('portalName') || '').trim().slice(0, 60);
+                  if (!name) { showToast('Enter a portal name.', 'error'); return; }
+                  try { localStorage.setItem('hrorbit-portal-name', name); } catch { /* storage unavailable */ }
+                  document.title = name;
+                  showToast('Portal name saved on this browser.', 'success');
+                }}>
                   <div className="form-group">
-                    <label>Portal Primary Access Name</label>
-                    <input type="text" className="form-control" defaultValue="HR O HR Portal" />
+                    <label htmlFor="portal-name">Portal name (browser tab title, this browser)</label>
+                    <input id="portal-name" name="portalName" type="text" className="form-control" maxLength={60} defaultValue={(() => { try { return localStorage.getItem('hrorbit-portal-name') || 'HR Orbit HR Portal'; } catch { return 'HR Orbit HR Portal'; } })()} />
                   </div>
                   {FEATURES.payroll && (
                   <p style={{ marginTop: '16px', fontSize: '0.85rem', color: 'hsl(var(--muted-foreground))' }}>
@@ -2693,7 +2739,7 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
                       })}
                     </div>
                   </div>
-                  <button type="submit" className="btn btn-primary">Save Config</button>
+                  <button type="submit" className="btn btn-primary">Save portal name</button>
                 </form>
               </div>
 

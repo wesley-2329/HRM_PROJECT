@@ -147,14 +147,26 @@ const TrainingModule = ({ searchQuery = '' }) => {
     }
   };
 
-  const handleIssueCertificate = async (assId) => {
+  // HR records an assessment result; a certificate is issued only when the score meets the pass mark.
+  const [resultFor, setResultFor] = useState(null); // assessment being scored
+  const [resultForm, setResultForm] = useState({ employeeId: '', score: '' });
+  const [employeesList, setEmployeesList] = useState([]);
+  const openResult = async (a) => {
+    setResultFor(a);
+    setResultForm({ employeeId: '', score: '' });
+    if (!employeesList.length) {
+      try { const r = await api.get('/employees'); setEmployeesList(Array.isArray(r.data) ? r.data : []); } catch { setEmployeesList([]); }
+    }
+  };
+  const handleIssueCertificate = async (e) => {
+    e.preventDefault();
     try {
-      await api.post(`/training/assessments/${assId}/issue-certificate`, { score: 90 });
-      showToast('Digital Certificate generated and issued!', 'success');
-      setShowCertModal(false);
+      const res = await api.post(`/training/assessments/${resultFor._id}/issue-certificate`, { employeeId: resultForm.employeeId, score: Number(resultForm.score) });
+      showToast(res.data?.passed ? 'Result recorded and certificate issued.' : 'Result recorded. Score is below the pass mark, so no certificate was issued.', res.data?.passed ? 'success' : 'info');
+      setResultFor(null);
       fetchModuleData();
     } catch (err) {
-      showToast('Failed to issue certificate', 'error');
+      showToast(err.response?.data?.message || 'Could not record the result.', 'error');
     }
   };
 
@@ -546,7 +558,13 @@ const TrainingModule = ({ searchQuery = '' }) => {
                 </div>
                 <div style={{ marginTop: '14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid hsl(var(--border))', paddingTop: '12px' }}>
                   <span style={{ fontSize: '0.8rem', color: '#047857', fontWeight: 600 }}><i className="fa-solid fa-scroll" aria-hidden="true"></i> {a.certificateName}</span>
-                  <button className="btn btn-sm btn-primary" onClick={() => handleIssueCertificate(a._id)} style={{ borderRadius: '6px' }}>Take Exam & Issue Cert</button>
+                  {user?.role === 'hr' ? (
+                    <button className="btn btn-sm btn-primary" onClick={() => openResult(a)} style={{ borderRadius: '6px' }}>Record result</button>
+                  ) : (a.issuedCertificates || []).some(c => c.employeeId === user?.id) ? (
+                    <span className="badge badge-success">Certified ({(a.issuedCertificates || []).find(c => c.employeeId === user?.id)?.score}%)</span>
+                  ) : (
+                    <span style={{ fontSize: '0.8rem', color: 'hsl(var(--text-secondary))' }}>HR records results after the assessment</span>
+                  )}
                 </div>
               </div>
             ))}
@@ -687,6 +705,30 @@ const TrainingModule = ({ searchQuery = '' }) => {
         </div>
       )}
 
+      {resultFor && (
+        <div className="modal-backdrop active" role="dialog" aria-modal="true" aria-label="Record assessment result" onClick={() => setResultFor(null)}>
+          <div className="modal-content" style={{ maxWidth: 440 }} onClick={e => e.stopPropagation()}>
+            <div className="modal-header"><h3 style={{ margin: 0 }}>Record result: {resultFor.title}</h3></div>
+            <form onSubmit={handleIssueCertificate} style={{ padding: '16px 20px' }}>
+              <div className="form-group">
+                <label htmlFor="res-emp">Employee</label>
+                <select id="res-emp" className="form-control" required value={resultForm.employeeId} onChange={e => setResultForm(f => ({ ...f, employeeId: e.target.value }))}>
+                  <option value="">Choose employee</option>
+                  {employeesList.map(emp => <option key={emp.id} value={emp.id}>{emp.name} ({emp.id})</option>)}
+                </select>
+              </div>
+              <div className="form-group">
+                <label htmlFor="res-score">Score (%) · pass mark {resultFor.passingMarks}%</label>
+                <input id="res-score" type="number" min="0" max="100" required className="form-control" value={resultForm.score} onChange={e => setResultForm(f => ({ ...f, score: e.target.value }))} />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setResultFor(null)}>Cancel</button>
+                <button type="submit" className="btn btn-primary">Save result</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

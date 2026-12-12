@@ -1,4 +1,5 @@
 const express = require('express');
+const Employee = require('../models/Employee');
 const router = express.Router();
 const TrainingNeedsAnalysis = require('../models/TrainingNeedsAnalysis');
 const AnnualTrainingPlan = require('../models/AnnualTrainingPlan');
@@ -367,40 +368,36 @@ router.get('/assessments', protect, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.post('/assessments/:id/issue-certificate', protect, async (req, res, next) => {
+// HR records an employee's assessment result. A certificate is issued only when the score meets the pass mark.
+// (Was: any employee could issue themselves a certificate with a fixed score of 90 and a link to a non-existent site.)
+router.post('/assessments/:id/issue-certificate', protect, adminOnly, async (req, res, next) => {
   try {
     const cert = await AssessmentCertification.findById(req.params.id);
     if (!cert) return res.status(404).json({ message: 'Assessment not found' });
-
-    const score = req.body.score || 85;
-    const certUrl = `https://hrorbit.cert.verify/${cert.assessmentId}/${req.user.id}`;
-
-    cert.issuedCertificates.push({
-      employeeId: req.user.id,
-      employeeName: req.user.name,
-      score,
-      issueDate: new Date(),
-      certificateUrl: certUrl
-    });
-
-    await cert.save();
-
-    // Create Learning History Record
+    const score = Number(req.body?.score);
+    if (!Number.isFinite(score) || score < 0 || score > 100) return res.status(400).json({ message: 'Enter a score between 0 and 100.' });
+    const employee = await Employee.findOne({ id: String(req.body?.employeeId || '') }).select('id name').lean();
+    if (!employee) return res.status(400).json({ message: 'Choose the employee who took the assessment.' });
+    const passed = score >= Number(cert.passingMarks || 0);
+    if (passed) {
+      if (cert.issuedCertificates.some(c => c.employeeId === employee.id)) {
+        return res.status(409).json({ message: `${employee.name} already holds this certificate.` });
+      }
+      cert.issuedCertificates.push({ employeeId: employee.id, employeeName: employee.name, score, issueDate: new Date(), certificateUrl: '' });
+      await cert.save();
+    }
     await LearningHistory.create({
-      employeeId: req.user.id,
-      employeeName: req.user.name,
-      programId: cert.programId || 'TRN-1001',
+      employeeId: employee.id,
+      employeeName: employee.name,
+      programId: cert.programId || '',
       programTitle: cert.title,
       scoreObtained: score,
-      status: score >= cert.passingMarks ? 'Passed with Distinction' : 'Completed',
-      certificateUrl: certUrl
+      status: passed ? 'Completed' : 'Failed',
+      certificateUrl: ''
     });
-
-    await logAudit(req, 'Certificate', cert.assessmentId, 'Issued', '', 'Issued', `Issued to ${req.user.name}`);
-    res.json(cert);
-  } catch (err) {
-    res.status(400).json({ message: err.message });
-  }
+    await logAudit(req, 'Certificate', cert.assessmentId, passed ? 'Issued' : 'Result recorded', '', passed ? 'Issued' : 'Not passed', `${employee.name}: ${score}%`);
+    res.json({ passed, assessment: cert });
+  } catch (err) { next(err); }
 });
 
 // ==========================================

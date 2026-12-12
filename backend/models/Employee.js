@@ -39,6 +39,11 @@ const EmployeeSchema = new mongoose.Schema({
     enum: ['Approved', 'Pending', 'Rejected'],
     default: 'Pending'
   },
+  // Set when the account came from the public registration form (REGISTRATION_MODE=approval keeps it Pending until HR approves)
+  selfRegistered: {
+    type: Boolean,
+    default: false
+  },
   avatar: {
     type: String,
     default: ''

@@ -20,6 +20,23 @@ router.get('/', protect, adminOnly, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+// @route   PUT /api/employees/:id/registration
+// @desc    HR approves or rejects a self-registered account
+// @access  HR only
+router.put('/:id/registration', protect, adminOnly, async (req, res, next) => {
+  try {
+    const decision = String(req.body?.decision || '');
+    if (!['approve', 'reject'].includes(decision)) return res.status(400).json({ message: 'Decision must be approve or reject.' });
+    const employee = await Employee.findOneAndUpdate(
+      { id: req.params.id, selfRegistered: true, status: 'Pending' },
+      { status: decision === 'approve' ? 'Approved' : 'Rejected' },
+      { new: true }
+    ).select('-password');
+    if (!employee) return res.status(409).json({ message: 'No pending registration for this employee (it may already be decided).' });
+    res.json(employee);
+  } catch (error) { next(error); }
+});
+
 // @route   GET /api/employees/public
 // @desc    Get basic info of all active employees for public org directory / org chart
 // @access  Private

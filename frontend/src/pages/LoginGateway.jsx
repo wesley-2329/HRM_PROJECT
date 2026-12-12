@@ -87,7 +87,7 @@ const LoginGateway = () => {
     setAuthenticating(true);
 
     try {
-      await register({
+      const result = await register({
         name: signupName,
         email: signupEmail,
         password: signupPassword,
@@ -96,10 +96,11 @@ const LoginGateway = () => {
         aadhaar: signupAadhaar,
         phone: signupPhone
       });
-      showToast('Account registered successfully! You can now log in.', 'success');
+      // With REGISTRATION_MODE=approval (default) the account waits for HR; the server says which
+      showToast(result?.message || 'Registration received.', 'success');
       setIsSignUp(false);
       setEmail(signupEmail);
-      setPassword(signupPassword);
+      if (result?.status === 'Approved') setPassword(signupPassword);
     } catch (err) {
       console.error(err);
       const errMsg = err.response?.data?.message || 'Registration failed. Please check details.';
