@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 
 const LineSchema = new mongoose.Schema({
-  code: String, name: String, amount: Number, fixed: Number, base: Number, oneOff: Boolean, pfWage: Boolean
+  code: String, name: String, amount: Number, fixed: Number, base: Number, oneOff: Boolean, pfWage: Boolean, loanId: String
 }, { _id: false });
 
 // One employee's pay for one month, frozen when the run is locked.

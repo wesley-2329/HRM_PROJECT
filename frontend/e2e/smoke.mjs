@@ -22,6 +22,9 @@ const mock = (user) => (path) => {
   if (path.endsWith('/payroll/runs/r1')) return { run, entries: [entry] };
   if (path.endsWith('/payroll/my/structure')) return { structure: { effectiveFrom: '2026-04', components: [{ code: 'BASIC', name: 'Basic', monthly: 15000, pfWage: true }, { code: 'HRA', name: 'HRA', monthly: 15000 }], pfApplicable: true }, profile: null };
   if (path.endsWith('/payroll/my/payslips')) return [entry];
+  if (path.endsWith('/payroll/loans')) return [{ _id: 'l1', employeeId: 'EMP-0002', employeeName: 'Aditya Kumar', kind: 'Advance', principal: 20000, instalment: 5000, startMonth: '2026-11', status: 'Active', recovered: 5000, balance: 15000, reason: 'Medical' }];
+  if (path.endsWith('/payroll/my/loans')) return [{ _id: 'l1', kind: 'Advance', principal: 20000, instalment: 5000, startMonth: '2026-11', status: 'Active', recovered: 5000, balance: 15000 }];
+  if (path.endsWith('/payroll/runs/r1/lop-suggestions')) return [{ entryId: 'e1', employeeId: 'EMP-0002', employeeName: 'Aditya Kumar', currentLop: 0, workingDays: 20, counted: 8, present: 6, leave: 1, holidays: 1, absentDates: ['2026-11-06'], lopDays: 1 }];
   if (path.includes('/payroll/my/declaration')) return { financialYear: '2026-27', sec80C: 150000 };
   if (path.includes('/payroll/my/tax-statement')) return { financialYear: '2026-27', monthsIncluded: 1, grossSalary: 30000, standardDeduction: 75000, ptDeduction: 0, deductionsTotal: 0, taxableIncome: 0, tax: { total: 0 }, tdsDeducted: 0, tdsByMonth: [{ month: '2026-11', gross: 30000, tds: 0 }], note: 'Built from locked payroll months only.' };
   return null;
@@ -60,7 +63,13 @@ const cases = [
   { name: 'HR payroll runs', user: hrUser, path: '/hr/payroll-management', expect: ['Run payroll', 'November 2026'] },
   { name: 'HR payroll run detail', user: hrUser, path: '/hr/payroll-management', expect: ['Aditya Kumar', 'Net pay'],
     steps: [async p => { await p.getByRole('button', { name: 'Open', exact: true }).first().click(); }] },
-  { name: 'employee payroll', user: empUser, path: '/employee/RU1QLTAwMDI/emp-payroll', expect: ['My salary structure', 'My payslips', 'November 2026'] }
+  { name: 'HR loss of pay from attendance', user: hrUser, path: '/hr/payroll-management', expect: ['Working days counted', 'Apply to 1 employee'],
+    steps: [async p => { await p.getByRole('button', { name: 'Open', exact: true }).first().click(); }, async p => { await p.getByRole('button', { name: /Loss of pay from attendance/ }).click(); }] },
+  { name: 'HR loans tab', user: hrUser, path: '/hr/payroll-management', expect: ['Loans and salary advances', '₹15,000'],
+    steps: [async p => { await p.getByRole('tab', { name: /Loans/ }).click(); }] },
+  { name: 'HR TDS and Form 16 tab', user: hrUser, path: '/hr/payroll-management', expect: ['Quarterly TDS', 'Form 16 (Part B)'],
+    steps: [async p => { await p.getByRole('tab', { name: /TDS/ }).click(); }] },
+  { name: 'employee payroll', user: empUser, path: '/employee/RU1QLTAwMDI/emp-payroll', expect: ['My salary structure', 'My payslips', 'November 2026', 'My loans and advances', 'Download Form 16 Part B'] }
 ];
 for (const c of cases) {
   for (const w of [1366, 390]) {

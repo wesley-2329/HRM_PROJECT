@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import api from '../../api';
 import { useToast } from '../../components/Toast';
-import { inr, monthLabel } from './payrollUtils';
+import { inr, monthLabel, downloadForm16Pdf } from './payrollUtils';
 
 const muted = { color: 'hsl(var(--muted-foreground))' };
 
@@ -130,6 +130,9 @@ export const MyTaxSection = ({ regime }) => {
               <ul>{statement.tdsByMonth.map(m => <li key={m.month}>{monthLabel(m.month)}: {inr(m.tds)} on {inr(m.gross)}</li>)}</ul>
             </details>
             <p style={{ ...muted, fontSize: '0.8rem' }}>{statement.note}</p>
+            <button className="btn btn-secondary" onClick={() => { if (!downloadForm16Pdf(statement)) showToast('Could not create the PDF.', 'error'); }}>
+              <i className="fa-solid fa-file-pdf"></i> Download Form 16 Part B
+            </button>
           </>
         )}
       </div>

@@ -1,13 +1,13 @@
-# Payroll: specification and assumptions (v1 + v2 income tax)
+# Payroll: specification and assumptions (v1, v2 income tax, v3)
 
 ## Scope
 
 | In v1 | Not yet (v2+) |
 |---|---|
-| Salary structures per employee, versioned by effective month | Form 24Q return file and Form 16 PDF in the government format |
-| Statutory details: PAN, UAN, ESI number, bank account, IFSC, state, tax regime | Loans and advances with recovery schedules |
+| Salary structures per employee, versioned by effective month | 24Q filing itself (done in the government RPU/FVU tool or by the CA) |
+| Statutory details: PAN, UAN, ESI number, bank account, IFSC, state, tax regime | Interest on loans (loans are interest-free; perquisite value not computed) |
 | Monthly run: Calculate → Approve → Lock, Reopen with reason | Off-cycle runs, full-and-final payroll link |
-| Loss of pay, bonus, arrears, reimbursement, other deductions, TDS per month | Automatic loss-of-pay from attendance (HR enters LOP days) |
+| Loss of pay (typed, or suggested from attendance), bonus, arrears, reimbursement, other deductions | Half-day and late-mark rules in loss of pay |
 | PF, ESI, PT, LWF from effective-dated rules | Statutory return files in government formats (ECR text file, ESI upload) |
 | Payslips on screen and as PDF; employee sees own payslips after lock | Payslip emails |
 | CSV: payroll register, bank transfer file, PF/ESI/PT summary | Multi-entity payroll |
@@ -46,6 +46,13 @@ Engine: `backend/services/payroll/tax.js` (pure functions, unit-tested in `test/
 - **Declarations** (`TaxDeclaration`, one per employee per financial year): employees fill their own in My Payroll; HR can fill anyone's through the API. In the new regime only previous-employer figures count.
 - **Annual tax statement** (`GET /api/payroll/my/tax-statement`, HR: `/tax-statement/:employeeId`): salary, deductions, taxable income, tax and TDS by month, built only from locked months. This is the data for Form 16 Part B; Part A comes from TRACES.
 - **Not covered:** senior-citizen slabs, surcharge marginal relief, other income heads, perquisite valuation, section 89 arrears relief, the 24Q return file. Surcharge cases show a warning to check with a CA.
+
+## v3: attendance, loans, quarterly TDS, Form 16
+
+- **Loss of pay from attendance** (`services/payroll/lop.js`): in an open run, *Loss of pay from attendance* lists each employee's working days, clock-ins, approved leave and absences. A working day (not a weekend day or holiday from the leave policy) between joining and today with no clock-in and no approved leave is suggested as LOP. HR ticks who to apply; the entries are recalculated.
+- **Loans and advances** (`Loan` model, `services/payroll/loans.js`): amount, monthly instalment, start month. Each run deducts the instalment (or the smaller remainder) as a `LOAN` line. The balance is worked out from the lines of locked months, so a reopened month never leaves a wrong balance. Close (repaid or written off) or cancel needs a note. Employees see their own loans in My Payroll.
+- **Quarterly TDS** (`GET /api/payroll/tds-quarter?fy=2026-27&quarter=Q3`): CSV of employee, PAN, month, salary and TDS from locked months, for the return-preparation utility or the CA. Months not locked are listed at the end.
+- **Form 16 Part B PDF**: from the annual tax statement, for HR (TDS & Form 16 tab) and for the employee (My Payroll). Part A comes from TRACES.
 
 ## Before the first live payroll
 

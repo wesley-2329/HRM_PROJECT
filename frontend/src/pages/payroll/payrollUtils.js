@@ -52,3 +52,43 @@ export const downloadPayslipPdf = (entry, companyName = 'HR Orbit') => {
   }, `Payslip_${entry.employeeId}_${entry.month}.pdf`);
   return ok !== false;
 };
+
+// Form 16 Part B (salary and tax computation) from the annual tax statement. Part A (TDS deposited,
+// with challan details) is downloaded from TRACES by the employer; this file does not replace it.
+export const downloadForm16Pdf = (st, companyName = 'HR Orbit') => {
+  const rs = (n) => `Rs. ${Math.round(Number(n) || 0).toLocaleString('en-IN')}`;
+  const t = st.tax || {};
+  const rows = [
+    ['1. Gross salary (locked months' + (st.previousEmployerIncome ? ', incl. previous employer' : '') + ')', rs(st.grossSalary)],
+    ['2. Standard deduction u/s 16(ia)', rs(st.standardDeduction)],
+    ...(st.ptDeduction ? [['3. Professional tax u/s 16(iii)', rs(st.ptDeduction)]] : []),
+    ...(st.deductions || []).map(d => [`   ${d.name}`, rs(d.allowed)]),
+    ['Total taxable income', rs(st.taxableIncome)],
+    ['Tax on total income', rs(t.slabTax)],
+    ['Rebate u/s 87A', rs(t.rebate)],
+    ['Surcharge', rs(t.surcharge)],
+    ['Health and education cess', rs(t.cess)],
+    ['Tax payable', rs(t.total)],
+    ['TDS deducted (incl. previous employer)', rs(st.tdsDeducted)],
+    ['Balance (payable + / refundable -)', rs(st.balance)]
+  ];
+  const ok = downloadPdfDocument({
+    title: `${companyName} - Form 16 Part B`,
+    subtitle: `Financial year ${st.financialYear} (${st.regime === 'old' ? 'old' : 'new'} tax regime)`,
+    docNumber: `F16B-${st.employee?.id}-${st.financialYear}`,
+    recipient: `${st.employee?.name || ''} (${st.employee?.id || ''})`,
+    metadata: [
+      { label: 'Employee', value: `${st.employee?.name || '-'} (${st.employee?.id || '-'})` },
+      { label: 'PAN', value: st.pan || 'Not available' },
+      { label: 'Designation', value: st.employee?.designation || '-' },
+      { label: 'Months included', value: String(st.monthsIncluded) }
+    ],
+    sections: [
+      { heading: 'Details of salary paid and tax deducted', table: { headers: ['Particulars', 'Amount'], colWidths: [360, 135], rows } },
+      { heading: 'TDS by month', table: { headers: ['Month', 'Salary', 'TDS'], colWidths: [200, 150, 145], rows: (st.tdsByMonth || []).map(m => [monthLabel(m.month), rs(m.gross), rs(m.tds)]) } },
+      { heading: 'Notes', paragraphs: ['Part A (TDS deposited with the government) is issued from the TRACES portal and must be attached.', 'Prepared from locked payroll months in HR Orbit. Verify with your CA before issue.'] }
+    ],
+    footer: `${companyName} payroll - Form 16 Part B`
+  }, `Form16_PartB_${st.employee?.id}_${st.financialYear}.pdf`);
+  return ok !== false;
+};

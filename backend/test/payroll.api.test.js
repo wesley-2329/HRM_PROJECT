@@ -44,6 +44,7 @@ const cleanup = async () => {
   await db.collection('payrollruns').deleteMany({});
   await db.collection('payrollrules').deleteMany({ state: 'Testland' });
   await db.collection('taxdeclarations').deleteMany({ employeeId: /^P-/ });
+  await db.collection('loans').deleteMany({ employeeId: /^P-/ });
 };
 
 before(async () => {
@@ -180,5 +181,38 @@ test('automatic TDS, declarations and the annual tax statement', async () => {
   assert.strictEqual(r.data.employee.id, 'P-OTHER');
   assert.strictEqual(r.data.monthsIncluded, 0);
   assert.strictEqual((await call('GET', '/api/payroll/tax-statement/P-OTHER', emp)).status, 403);
+  await call('DELETE', `/api/payroll/runs/${runId}`, hr);
+});
+
+test('loans are recovered through payroll; LOP suggestions and quarterly TDS export', async () => {
+  assert.strictEqual((await call('POST', '/api/payroll/loans', emp, { employeeId: 'P-EMP', principal: 5000, instalment: 3000, startMonth: '2027-01' })).status, 403);
+  assert.strictEqual((await call('POST', '/api/payroll/loans', hr, { employeeId: 'P-EMP', principal: 5000, instalment: 6000, startMonth: '2027-01' })).status, 400);
+  let r = await call('POST', '/api/payroll/loans', hr, { employeeId: 'P-EMP', kind: 'Advance', principal: 5000, instalment: 3000, startMonth: '2027-01', reason: 'Medical' });
+  assert.strictEqual(r.status, 201, JSON.stringify(r.data));
+  const loanId = r.data._id;
+
+  r = await call('POST', '/api/payroll/runs', hr, { month: '2027-01' });
+  assert.strictEqual(r.status, 201, JSON.stringify(r.data));
+  const runId = r.data._id;
+  let entry = (await call('GET', `/api/payroll/runs/${runId}`, hr)).data.entries.find(e => e.employeeId === 'P-EMP');
+  assert.strictEqual(entry.deductions.find(d => d.code === 'LOAN')?.amount, 3000);
+
+  const sg = await call('GET', `/api/payroll/runs/${runId}/lop-suggestions`, hr);
+  assert.strictEqual(sg.status, 200);
+  assert.ok(sg.data.some(x => x.employeeId === 'P-EMP' && Number.isFinite(x.lopDays)));
+
+  await call('POST', `/api/payroll/runs/${runId}/approve`, hr);
+  await call('POST', `/api/payroll/runs/${runId}/lock`, hr);
+  const mine = (await call('GET', '/api/payroll/my/loans', emp)).data;
+  assert.strictEqual(mine.length, 1);
+  assert.strictEqual(mine[0].balance, 2000);
+  assert.deepStrictEqual((await call('GET', '/api/payroll/my/loans', other)).data, []);
+
+  r = await call('GET', '/api/payroll/tds-quarter?fy=2026-27&quarter=Q4', hr);
+  assert.strictEqual(r.status, 200);
+  assert.match(String(r.data), /P-EMP/);
+  assert.strictEqual((await call('PUT', `/api/payroll/loans/${loanId}/status`, hr, { status: 'Closed' })).status, 400, 'note required');
+  assert.strictEqual((await call('PUT', `/api/payroll/loans/${loanId}/status`, hr, { status: 'Closed', note: 'Paid in cash' })).status, 200);
+  await call('POST', `/api/payroll/runs/${runId}/reopen`, hr, { reason: 'test cleanup' });
   await call('DELETE', `/api/payroll/runs/${runId}`, hr);
 });

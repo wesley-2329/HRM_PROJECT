@@ -14,6 +14,12 @@ const { calculateEntry, isValidMonth, DEFAULT_RULES } = require('../services/pay
 const { monthlyTds, financialYear, taxRuleFor, annualTax, allowedDeductions, DEFAULT_TAX_RULES } = require('../services/payroll/tax');
 const TaxRule = require('../models/TaxRule');
 const TaxDeclaration = require('../models/TaxDeclaration');
+const Loan = require('../models/Loan');
+const Leave = require('../models/Leave');
+const Timesheet = require('../models/Timesheet');
+const LeaveSettings = require('../models/LeaveSettings');
+const { recoveredByLoan, recoveriesFor, loanStatus } = require('../services/payroll/loans');
+const { suggestLop } = require('../services/payroll/lop');
 const { validate } = require('../utils/validators');
 
 const actor = (req) => req.user?.name || req.user?.email || 'HR';
@@ -23,7 +29,7 @@ const num = (v) => (v === '' || v === null || v === undefined ? undefined : Numb
 const bad = (res, message, status = 400) => res.status(status).json({ message });
 
 // Malformed ids answer 404 instead of a database cast error
-for (const p of ['id', 'entryId']) {
+for (const p of ['id', 'entryId', 'loanId']) {
   router.param(p, (req, res, next, value) => (mongoose.isValidObjectId(value) ? next() : res.status(404).json({ message: 'Not found' })));
 }
 
@@ -198,7 +204,7 @@ const yearToDate = async (employeeId, month, excludeRunId) => {
 
 // Calculate one entry. With tdsMode 'auto' (and no TDS typed for this month) the TDS comes from the tax engine.
 const calcFor = async (entryInputs, structure, month, rules, ctx = {}) => {
-  const inputs = { ...(entryInputs || {}) };
+  const inputs = { ...(entryInputs || {}), recoveries: ctx.recoveries || [] };
   const typed = inputs.tdsOverride !== undefined && inputs.tdsOverride !== null && inputs.tdsOverride !== '';
   if (structure?.tdsMode !== 'auto' || typed) {
     const result = calculateEntry({ month, structure, inputs, rules });
@@ -215,6 +221,24 @@ const calcFor = async (entryInputs, structure, month, rules, ctx = {}) => {
   const result = calculateEntry({ month, structure: { ...structure, tdsMonthly: 0 }, inputs: { ...inputs, tdsOverride: tax.tds }, rules });
   return { ...result, warnings: [...result.warnings, ...(tax.warning ? [tax.warning] : []), ...(tax.warnings || [])], tdsSource: 'auto', taxProjection: tax.projection || null };
 };
+
+// Locked payroll entries' loan lines -> amount recovered per loan
+const lockedLoanEntries = async (filter = {}) => {
+  const locked = await PayrollRun.find({ status: 'Locked' }).select('_id').lean();
+  return PayrollEntry.find({ ...filter, runId: { $in: locked.map(r => r._id) }, 'deductions.code': 'LOAN' }).select('employeeId month deductions').lean();
+};
+const employeeRecoveries = async (employeeId, month) => {
+  const loans = await Loan.find({ employeeId, status: 'Active', startMonth: { $lte: month } }).lean();
+  if (!loans.length) return [];
+  // Earlier months count whether or not they are locked yet, so two open months never recover the same balance twice
+  const earlier = await PayrollEntry.find({ employeeId, month: { $lt: month }, 'deductions.code': 'LOAN' }).select('deductions').lean();
+  return recoveriesFor(loans, month, recoveredByLoan(earlier));
+};
+// Everything an entry calculation needs beyond the structure: loan recoveries, and the tax context when TDS is automatic
+const entryContext = async (employeeId, month, runId, profile, structure, taxRules) => ({
+  recoveries: await employeeRecoveries(employeeId, month),
+  ...(structure.tdsMode === 'auto' ? await taxContext(employeeId, month, runId, profile, taxRules) : {})
+});
 
 const taxContext = async (employeeId, month, runId, profile, taxRules) => {
   const fy = financialYear(month).label;
@@ -253,8 +277,7 @@ const calculateRun = async (run) => {
     const prev = existing.get(emp.id);
     const inputs = prev?.inputs || {};
     const p = profiles.get(emp.id) || {};
-    const result = await calcFor(inputs, structure, run.month, rules,
-      structure.tdsMode === 'auto' ? await taxContext(emp.id, run.month, run._id, p, taxRules) : {});
+    const result = await calcFor(inputs, structure, run.month, rules, await entryContext(emp.id, run.month, run._id, p, structure, taxRules));
     await PayrollEntry.findOneAndUpdate(
       { runId: run._id, employeeId: emp.id },
       {
@@ -349,7 +372,7 @@ router.put('/runs/:id/entries/:entryId', protect, adminOnly, async (req, res, ne
     const structure = await SalaryStructure.findById(entry.structureId).lean();
     if (!structure) return bad(res, 'The salary structure for this entry no longer exists. Recalculate the run.', 409);
     const profile = await PayrollProfile.findOne({ employeeId: entry.employeeId }).lean();
-    const ctx = structure.tdsMode === 'auto' ? await taxContext(entry.employeeId, run.month, run._id, profile, await loadTaxRules()) : {};
+    const ctx = await entryContext(entry.employeeId, run.month, run._id, profile, structure, await loadTaxRules());
     const result = await calcFor(inputs, structure, run.month, await loadRules(), ctx);
     Object.assign(entry, { inputs, ...result });
     await entry.save();
@@ -451,6 +474,142 @@ router.get('/runs/:id/export/:kind', protect, adminOnly, async (req, res, next) 
           line(e.deductions, 'PT'), line(e.deductions, 'LWF'), line(e.employer, 'LWF_ER')]));
     }
     return bad(res, 'Unknown export. Use register, bank or statutory.', 404);
+  } catch (e) { next(e); }
+});
+
+// ---------- Loss of pay from attendance ----------
+
+// Suggested loss-of-pay days for every employee in a run, from clock-ins, approved leave, weekends and holidays.
+const lopSuggestions = async (run) => {
+  const settings = (await LeaveSettings.findOne({ key: 'default' }).lean()) || {};
+  const today = new Date().toISOString().slice(0, 10);
+  const from = `${run.month}-01`, to = `${run.month}-31`;
+  const entries = await PayrollEntry.find({ runId: run._id }).select('employeeId employeeName totalDays inputs').lean();
+  const ids = entries.map(e => e.employeeId);
+  const [punches, leaves, emps] = await Promise.all([
+    Timesheet.find({ empId: { $in: ids }, date: { $gte: from, $lte: to } }).select('empId date').lean(),
+    Leave.find({ empId: { $in: ids }, status: 'Approved', start: { $lte: to }, end: { $gte: from } }).select('empId start end').lean(),
+    Employee.find({ id: { $in: ids } }).select('id joined').lean()
+  ]);
+  const joined = new Map(emps.map(e => [e.id, e.joined]));
+  return entries.map(e => {
+    const r = suggestLop({
+      month: run.month, today, joined: joined.get(e.employeeId),
+      weekendDays: settings.weekendDays || [0, 6], holidays: settings.holidays || [],
+      punchDates: punches.filter(p => p.empId === e.employeeId).map(p => p.date),
+      leaves: leaves.filter(l => l.empId === e.employeeId)
+    });
+    return { entryId: e._id, employeeId: e.employeeId, employeeName: e.employeeName, currentLop: e.inputs?.lopDays || 0, ...r, lopDays: Math.min(r.lopDays, e.totalDays) };
+  });
+};
+
+router.get('/runs/:id/lop-suggestions', protect, adminOnly, async (req, res, next) => {
+  try {
+    const run = await PayrollRun.findById(req.params.id).lean();
+    if (!run) return bad(res, 'Payroll run not found', 404);
+    res.json(await lopSuggestions(run));
+  } catch (e) { next(e); }
+});
+
+// Apply the suggestions to the chosen employees (all when none are named) and recalculate them.
+router.post('/runs/:id/apply-lop', protect, adminOnly, async (req, res, next) => {
+  try {
+    const run = await PayrollRun.findById(req.params.id);
+    if (!mustBeEditable(run, res)) return;
+    const only = Array.isArray(req.body?.employeeIds) ? new Set(req.body.employeeIds.map(String)) : null;
+    const rules = await loadRules();
+    const taxRules = await loadTaxRules();
+    let changed = 0;
+    for (const sgt of await lopSuggestions(run)) {
+      if (only && !only.has(sgt.employeeId)) continue;
+      const entry = await PayrollEntry.findById(sgt.entryId);
+      const structure = await SalaryStructure.findById(entry.structureId).lean();
+      if (!structure) continue;
+      const inputs = { ...(entry.toObject().inputs || {}), lopDays: sgt.lopDays };
+      const profile = await PayrollProfile.findOne({ employeeId: entry.employeeId }).lean();
+      Object.assign(entry, { inputs, ...(await calcFor(inputs, structure, run.month, rules, await entryContext(entry.employeeId, run.month, run._id, profile, structure, taxRules))) });
+      await entry.save();
+      changed++;
+    }
+    await refreshTotals(run);
+    run.history.push({ action: 'Loss of pay applied from attendance', by: actor(req), reason: `${changed} employee(s)` });
+    await run.save();
+    res.json({ changed, totals: run.totals });
+  } catch (e) { next(e); }
+});
+
+// ---------- Loans and advances ----------
+
+const withStatus = async (loans) => {
+  const rec = recoveredByLoan(await lockedLoanEntries({ employeeId: { $in: [...new Set(loans.map(l => l.employeeId))] } }));
+  return loans.map(l => ({ ...l, ...loanStatus(l, rec) }));
+};
+
+router.get('/loans', protect, adminOnly, async (req, res, next) => {
+  try {
+    const q = req.query.status ? { status: String(req.query.status) } : {};
+    const loans = await Loan.find(q).sort({ createdAt: -1 }).lean();
+    const names = new Map((await Employee.find({ id: { $in: loans.map(l => l.employeeId) } }).select('id name').lean()).map(e => [e.id, e.name]));
+    res.json((await withStatus(loans)).map(l => ({ ...l, employeeName: names.get(l.employeeId) || l.employeeId })));
+  } catch (e) { next(e); }
+});
+
+router.post('/loans', protect, adminOnly, async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    const principal = Number(b.principal), instalment = Number(b.instalment);
+    if (!(await Employee.exists({ id: String(b.employeeId || '') }))) return bad(res, 'Choose an employee.');
+    if (!Number.isFinite(principal) || principal < 1) return bad(res, 'Amount must be at least ₹1.');
+    if (!Number.isFinite(instalment) || instalment < 1 || instalment > principal) return bad(res, 'Monthly instalment must be between ₹1 and the amount.');
+    if (!isValidMonth(String(b.startMonth || ''))) return bad(res, 'Recovery start month must be YYYY-MM.');
+    if (await PayrollRun.exists({ month: b.startMonth, status: 'Locked' })) return bad(res, `Payroll for ${b.startMonth} is locked. Start recovery from a later month.`, 409);
+    const loan = await Loan.create({
+      employeeId: String(b.employeeId), kind: b.kind === 'Advance' ? 'Advance' : 'Loan', principal: Math.round(principal), instalment: Math.round(instalment),
+      startMonth: b.startMonth, reason: String(b.reason || '').slice(0, 300), createdBy: actor(req), history: [{ action: 'Created', by: actor(req) }]
+    });
+    res.status(201).json(loan);
+  } catch (e) { next(e); }
+});
+
+// Close (repaid outside payroll or written off) or cancel (entered by mistake). Recoveries already locked stay.
+router.put('/loans/:loanId/status', protect, adminOnly, async (req, res, next) => {
+  try {
+    const status = req.body?.status;
+    const note = String(req.body?.note || '').trim().slice(0, 300);
+    if (!['Closed', 'Cancelled'].includes(status)) return bad(res, 'Status must be Closed or Cancelled.');
+    if (!note) return bad(res, 'Add a note saying why.');
+    const loan = await Loan.findById(req.params.loanId);
+    if (!loan) return bad(res, 'Loan not found', 404);
+    if (loan.status !== 'Active') return bad(res, `This ${loan.kind.toLowerCase()} is already ${loan.status}.`, 409);
+    loan.status = status;
+    loan.history.push({ action: status, by: actor(req), note });
+    await loan.save();
+    res.json(loan);
+  } catch (e) { next(e); }
+});
+
+router.get('/my/loans', protect, async (req, res, next) => {
+  try { res.json(await withStatus(await Loan.find({ employeeId: myId(req), status: { $ne: 'Cancelled' } }).sort({ createdAt: -1 }).lean())); } catch (e) { next(e); }
+});
+
+// ---------- Quarterly TDS (Form 24Q annexure data) ----------
+
+// One row per employee per month of the quarter, from locked runs: the deductee details the
+// return-preparation utility (RPU) asks for. Filing itself is done in the RPU / by the CA.
+const QUARTERS = { Q1: ['04', '05', '06'], Q2: ['07', '08', '09'], Q3: ['10', '11', '12'], Q4: ['01', '02', '03'] };
+router.get('/tds-quarter', protect, adminOnly, async (req, res, next) => {
+  try {
+    const fy = fyParam(req.query.fy);
+    const q = String(req.query.quarter || '').toUpperCase();
+    if (!QUARTERS[q]) return bad(res, 'Quarter must be Q1, Q2, Q3 or Q4.');
+    const startYear = Number(fy.slice(0, 4));
+    const months = QUARTERS[q].map(m => `${q === 'Q4' ? startYear + 1 : startYear}-${m}`);
+    const runs = await PayrollRun.find({ month: { $in: months }, status: 'Locked' }).select('_id month').lean();
+    const entries = await PayrollEntry.find({ runId: { $in: runs.map(r => r._id) } }).sort({ month: 1, employeeId: 1 }).lean();
+    const missing = months.filter(m => !runs.some(r => r.month === m));
+    const rows = entries.map(e => [e.employeeId, e.employeeName, e.statutory?.pan || 'PANNOTAVBL', e.month, e.gross, line(e.deductions, 'TDS'), e.month]);
+    if (missing.length) rows.push(['', `Not included (payroll not locked): ${missing.join(', ')}`, '', '', '', '', '']);
+    sendCsv(res, `tds-${fy}-${q}.csv`, ['Employee ID', 'Name', 'PAN', 'Month', 'Amount paid (gross)', 'TDS deducted', 'Date of payment (month)'], rows);
   } catch (e) { next(e); }
 });
 

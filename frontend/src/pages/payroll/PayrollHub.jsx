@@ -5,6 +5,7 @@ import { useConfirm } from '../../components/ConfirmDialog';
 import Modal from '../../components/Modal';
 import PayslipView from './PayslipView';
 import { TaxProjection } from './TaxPanels';
+import { LopModal, LoansTab, TaxTab } from './PayrollExtras';
 import { inr, monthLabel, currentMonth, STATUS_BADGE, downloadPayslipPdf } from './payrollUtils';
 import { validate } from '../../utils/validators';
 
@@ -12,7 +13,9 @@ import { validate } from '../../utils/validators';
 const TABS = [
   { id: 'runs', label: 'Payroll Runs', icon: 'fa-calculator' },
   { id: 'structures', label: 'Salary Structures', icon: 'fa-sitemap' },
-  { id: 'rules', label: 'Statutory Rules', icon: 'fa-scale-balanced' }
+  { id: 'rules', label: 'Statutory Rules', icon: 'fa-scale-balanced' },
+  { id: 'loans', label: 'Loans & Advances', icon: 'fa-hand-holding-dollar' },
+  { id: 'tax', label: 'TDS & Form 16', icon: 'fa-file-invoice' }
 ];
 const errMsg = (err, fallback) => err?.response?.data?.message || fallback;
 const muted = { color: 'hsl(var(--muted-foreground))' };
@@ -31,6 +34,7 @@ const RunsTab = () => {
   const [viewing, setViewing] = useState(null);
   const [reopenFor, setReopenFor] = useState(null);
   const [reason, setReason] = useState('');
+  const [lopOpen, setLopOpen] = useState(false);
 
   const loadRuns = useCallback(async () => {
     try { setRuns((await api.get('/payroll/runs')).data || []); }
@@ -172,6 +176,7 @@ const RunsTab = () => {
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               {editable && <button className="btn btn-secondary" style={small} disabled={!!busy} onClick={() => runAction('recalculate', 'Recalculated with the latest salaries and rules.')}><i className="fa-solid fa-rotate"></i> Recalculate</button>}
+              {editable && <button className="btn btn-secondary" style={small} disabled={!!busy} onClick={() => setLopOpen(true)}><i className="fa-solid fa-user-clock"></i> Loss of pay from attendance</button>}
               {editable && <button className="btn btn-primary" style={small} disabled={!!busy} onClick={() => runAction('approve', 'Payroll approved.')}><i className="fa-solid fa-check"></i> Approve</button>}
               {run.status === 'Approved' && <button className="btn btn-primary" style={small} disabled={!!busy} onClick={lockRun}><i className="fa-solid fa-lock"></i> Lock and release payslips</button>}
               {run.status !== 'Calculated' && <button className="btn btn-secondary" style={small} disabled={!!busy} onClick={() => { setReopenFor(run._id); setReason(''); }}><i className="fa-solid fa-lock-open"></i> Reopen</button>}
@@ -229,6 +234,8 @@ const RunsTab = () => {
           )}
         </div>
       )}
+
+      {lopOpen && run && <LopModal run={run} onClose={() => setLopOpen(false)} onApplied={async () => { setLopOpen(false); await loadRun(run._id); await loadRuns(); }} />}
 
       <Modal isOpen={!!editing} onClose={() => setEditing(null)} title={editing ? `Adjust ${editing.employeeName} · ${monthLabel(editing.month)}` : ''} dismissible>
         {editing && (
@@ -590,6 +597,8 @@ const PayrollHub = () => {
       {tab === 'runs' && <RunsTab />}
       {tab === 'structures' && <StructuresTab />}
       {tab === 'rules' && <RulesTab />}
+      {tab === 'loans' && <LoansTab />}
+      {tab === 'tax' && <TaxTab />}
     </div>
   );
 };

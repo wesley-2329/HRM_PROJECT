@@ -5,6 +5,7 @@ import Modal from '../../components/Modal';
 import PayslipView from './PayslipView';
 import { inr, monthLabel, downloadPayslipPdf } from './payrollUtils';
 import { MyTaxSection } from './TaxPanels';
+import { MyLoans } from './PayrollExtras';
 
 // Employee self-service: own salary structure and payslips from locked payroll runs only.
 const MyPayroll = () => {
@@ -113,6 +114,8 @@ const MyPayroll = () => {
           )}
         </div>
       </div>
+
+      <MyLoans />
 
       <div style={{ marginTop: 20 }}><MyTaxSection regime={profile?.taxRegime} /></div>
 

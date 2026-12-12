@@ -116,10 +116,14 @@ const calculateEntry = ({ month, structure, inputs = {}, rules }) => {
     }
   }
 
-  // Income tax: v1 uses the monthly TDS amount HR sets (the tax engine is v2)
+  // Income tax: the caller passes the month's TDS (fixed amount, typed override, or from the tax engine)
   const tds = round(inputs.tdsOverride !== undefined && inputs.tdsOverride !== null && inputs.tdsOverride !== '' ? inputs.tdsOverride : structure?.tdsMonthly);
   if (tds > 0) deductions.push({ code: 'TDS', name: 'Income Tax (TDS)', amount: tds });
   if (num(inputs.otherDeductions) > 0) deductions.push({ code: 'OTHER', name: inputs.otherDeductionsLabel || 'Other deductions', amount: round(inputs.otherDeductions) });
+  // Loan and advance recoveries (worked out by the caller from the loan schedule)
+  for (const r of inputs.recoveries || []) {
+    if (num(r.amount) > 0) deductions.push({ code: 'LOAN', name: r.name || 'Loan recovery', amount: round(r.amount), loanId: String(r.loanId || '') });
+  }
 
   const totalDeductions = deductions.reduce((s, d) => s + d.amount, 0);
   const net = gross - totalDeductions;

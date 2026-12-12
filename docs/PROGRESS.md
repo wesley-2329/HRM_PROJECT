@@ -22,6 +22,8 @@ Work branch: `release-dec` (not merged to `main`). Each line names the commit so
 | Code quality | Frontend lint errors 40 → 0 | `e8b3c5a` |
 | Fake data | Invented chart data removed (performance, learning, attendance quality); charts show "No data yet" | `a42ff9f` |
 | Payroll v2: income tax | TDS engine for both regimes (FY 2026-27 rules as data), employee tax declarations, annual tax statement (Form 16 Part B data), "Calculate from tax rules" option per salary structure; 7 tax unit tests and an API test | this commit |
+| Payroll v3 | Loss of pay suggested from attendance, loans and advances recovered through payroll, quarterly TDS (24Q data) CSV, Form 16 Part B PDF; 4 unit tests, API test, 3 new UI checks | this commit |
+| Release | `release-dec` (up to `6839141`) fast-forwarded to `main` on 12 Dec 2026 at the owner's request; v3 is on `release-dec` only | `6839141` |
 | Pricing | Pricing and positioning proposal for management (Claude Doc, shared separately) | n/a |
 
 ## Needs you (cannot be done from code)
@@ -38,4 +40,4 @@ Work branch: `release-dec` (not merged to `main`). Each line names the commit so
 2. Playwright journeys against the real preview (login, leave, attendance, payroll) once the preview database is fixed.
 3. Split `HRApp.jsx` and `EmployeeApp.jsx` by module (lowers regression risk; no behaviour change).
 4. Multi-company (`companyId`) scoping before a second client shares one deployment.
-5. Payroll v3: 24Q return file, Form 16 PDF, loans and advances, LOP from attendance.
+5. Payroll: half-day and late-mark rules for loss of pay; full-and-final settlement linked to payroll.
