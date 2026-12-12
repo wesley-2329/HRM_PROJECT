@@ -129,7 +129,8 @@ const StatutoryComplianceModule = ({ searchQuery = '' }) => {
 
   // The page shows placeholder bars (.is-loading in index.css) while this runs, not zeros.
   const [loading, setLoading] = useState(true);
-  const fetchData = async () => {
+  // Function declaration (hoisted) because the load effect above calls it
+  async function fetchData() {
     setLoading(true);
     try { await fetchDataInner(); } finally { setLoading(false); }
   };
@@ -176,7 +177,7 @@ const StatutoryComplianceModule = ({ searchQuery = '' }) => {
                 if (typeof parsed === 'object' && parsed !== null) {
                   return { ...item, changes: parsed, rawChanges };
                 }
-              } catch (e) {}
+              } catch (e) { /* ignore: best-effort */ }
             }
             return item;
           });

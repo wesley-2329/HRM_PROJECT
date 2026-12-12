@@ -1561,7 +1561,7 @@ const EmployeeApp = ({ currentModule, setCurrentModule }) => {
     try {
       const previewUrl = URL.createObjectURL(file);
       setLocalAvatar(previewUrl);
-    } catch (err) {}
+    } catch (err) { /* ignore: best-effort */ }
 
     const formData = new FormData();
     formData.append('avatar', file);

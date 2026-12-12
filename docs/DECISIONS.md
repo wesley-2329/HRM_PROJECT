@@ -10,3 +10,6 @@
 | 12 Dec 2026 | Loss of pay entered by HR per month, not derived from attendance | Attendance data may be incomplete for clients who do not use the punch clock; deriving it is a later option |
 | 12 Dec 2026 | UI: keep the current visual identity and make it consistent, rather than a new redesign | Lower regression risk; the app was redesigned in November |
 | 12 Dec 2026 | No new npm dependencies added | Payroll PDF reuses the existing `utils/pdfGenerator.js`; CSV is built in code |
+| 12 Dec 2026 | ESLint React Compiler rules (`refs`, `purity`, `immutability`) reported as warnings, not errors | The app does not use the React Compiler; the remaining hits are not correctness bugs. Lint errors are now 0 and CI enforces lint |
+| 12 Dec 2026 | Server-side duplicate-submit guard (5 s window per session + body) | One central fix for the recurring double-save bugs instead of per-screen patches |
+| 12 Dec 2026 | Failed sign-in lockout kept in MongoDB | Serverless instances share no memory; a database counter works across them |

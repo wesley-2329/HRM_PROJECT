@@ -28,7 +28,9 @@ const SpanOfControlPage = ({ mode }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const fetchSpanData = async () => {
+  // Function declaration (hoisted) because the load effect above calls it
+
+  async function fetchSpanData() {
     setLoading(true);
     try {
       const res = await api.get('/org/span-of-control');

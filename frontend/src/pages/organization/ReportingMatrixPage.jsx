@@ -341,8 +341,8 @@ const ReportingMatrixPage = ({ mode }) => {
         <div style={{ maxHeight: '60vh', overflowY: 'auto' }}>
           {(() => {
             const combinedHistory = [
-              ...reportingHistory.map(h => ({
-                id: h._id || Math.random().toString(),
+              ...reportingHistory.map((h, i) => ({
+                id: h._id || `mgr-${i}`,
                 employeeName: h.employeeName,
                 employeeId: h.employeeId,
                 title: 'Reporting Manager Shift',
@@ -350,8 +350,8 @@ const ReportingMatrixPage = ({ mode }) => {
                 reason: h.reason,
                 date: new Date(h.effectiveDate || h.createdAt)
               })),
-              ...(transferHistory || []).map(t => ({
-                id: t._id || Math.random().toString(),
+              ...(transferHistory || []).map((t, i) => ({
+                id: t._id || `trf-${i}`,
                 employeeName: t.employeeName,
                 employeeId: t.employeeId,
                 title: 'Department Transfer',

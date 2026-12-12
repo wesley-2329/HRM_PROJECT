@@ -10,7 +10,7 @@ const MAX_BYTES = 2 * 1024 * 1024;
 // Small CSV reader (quotes, commas and line breaks inside quotes). Returns rows of cells.
 export const parseCsv = (text) => {
   const rows = []; let row = []; let cell = ''; let quoted = false;
-  text = text.replace(/^﻿/, '');
+  text = text.replace(/^\uFEFF/, ''); // strip a byte-order mark
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (quoted) {

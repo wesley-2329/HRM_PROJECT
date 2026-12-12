@@ -89,7 +89,8 @@ const EngagementModule = ({ searchQuery = '' }) => {
 
   // The page shows placeholder bars (.is-loading in index.css) while this runs, not zeros.
   const [loading, setLoading] = useState(true);
-  const fetchModuleData = async () => {
+  // Function declaration (hoisted) because the load effect above calls it
+  async function fetchModuleData() {
     // Placeholders only on the first load; refreshes after a save keep the current figures on screen.
     try { await fetchModuleDataInner(); } finally { setLoading(false); }
   };

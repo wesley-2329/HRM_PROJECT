@@ -196,7 +196,7 @@ const AppContent = () => {
         if (sessionStorage.getItem('offline_banner_dismissed') === 'true') {
           return;
         }
-      } catch (e) {}
+      } catch (e) { /* ignore: best-effort */ }
       setIsOfflineFallback(true);
       setLastUpdatedTime(new Date().toLocaleTimeString());
       // Auto-probe after 2s via dedicated /health endpoint to check for connection recovery
@@ -208,7 +208,7 @@ const AppContent = () => {
           if (res.data?.dataSource === 'live' || res.headers['x-data-source'] === 'live') {
             setIsOfflineFallback(false);
             setIsBannerDismissed(false);
-            try { sessionStorage.removeItem('offline_banner_dismissed'); } catch (err) {}
+            try { sessionStorage.removeItem('offline_banner_dismissed'); } catch (err) { /* ignore: best-effort */ }
             window.dispatchEvent(new CustomEvent('offline-fallback-cleared'));
             window.dispatchEvent(new CustomEvent('refresh-app-data'));
           }
@@ -222,7 +222,7 @@ const AppContent = () => {
       clearTimeout(retryTimer);
       setIsOfflineFallback(false);
       setIsBannerDismissed(false);
-      try { sessionStorage.removeItem('offline_banner_dismissed'); } catch (err) {}
+      try { sessionStorage.removeItem('offline_banner_dismissed'); } catch (err) { /* ignore: best-effort */ }
       setLastUpdatedTime(new Date().toLocaleTimeString());
     };
 
@@ -293,7 +293,7 @@ const AppContent = () => {
                 if (res.data?.dataSource === 'live' || res.headers['x-data-source'] === 'live') {
                   setIsOfflineFallback(false);
                   setIsBannerDismissed(false);
-                  try { sessionStorage.removeItem('offline_banner_dismissed'); } catch (err) {}
+                  try { sessionStorage.removeItem('offline_banner_dismissed'); } catch (err) { /* ignore: best-effort */ }
                   window.dispatchEvent(new CustomEvent('offline-fallback-cleared'));
                   window.dispatchEvent(new CustomEvent('refresh-app-data'));
                 }
@@ -320,7 +320,7 @@ const AppContent = () => {
               setIsBannerDismissed(true);
               try {
                 sessionStorage.setItem('offline_banner_dismissed', 'true');
-              } catch (e) {}
+              } catch (e) { /* ignore: best-effort */ }
             }}
             style={{
               background: 'transparent',

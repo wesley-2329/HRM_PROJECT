@@ -179,7 +179,7 @@ const OrgStructure = ({ mode }) => {
               </span>
               {sec.items.map((item, itemIdx) => {
                 // Determine active status: company-hierarchy handles all the submodules
-                let isActive = false;
+                let isActive;
                 if (item.path === '/organization') {
                   isActive = path === '/organization' || path === '/organization/';
                 } else if (item.path === '/organization/company-hierarchy') {

@@ -30,8 +30,8 @@ const OrganizationHistoryPage = () => {
   const finalDesignationHistory = designationHistory || [];
 
   // Normalize timelines
-  const normalizedManagers = finalReportingHistory.map(h => ({
-    id: h._id || Math.random().toString(),
+  const normalizedManagers = finalReportingHistory.map((h, i) => ({
+    id: h._id || `mgr-${i}`,
     employeeId: h.employeeId,
     employeeName: h.employeeName,
     type: 'Reporting Manager Shift',
@@ -47,8 +47,8 @@ const OrganizationHistoryPage = () => {
     color: '#3b82f6'
   }));
 
-  const normalizedTransfers = finalTransferHistory.map(t => ({
-    id: t._id || Math.random().toString(),
+  const normalizedTransfers = finalTransferHistory.map((t, i) => ({
+    id: t._id || `trf-${i}`,
     employeeId: t.employeeId,
     employeeName: t.employeeName,
     type: 'Department Transfer',
@@ -64,8 +64,8 @@ const OrganizationHistoryPage = () => {
     color: '#8b5cf6'
   }));
 
-  const normalizedDesignations = finalDesignationHistory.map(d => ({
-    id: d._id || Math.random().toString(),
+  const normalizedDesignations = finalDesignationHistory.map((d, i) => ({
+    id: d._id || `des-${i}`,
     employeeId: d.employeeId,
     employeeName: d.employeeName,
     type: 'Designation Change',
