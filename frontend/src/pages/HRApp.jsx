@@ -1072,13 +1072,15 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
             <div className="lg:col-span-2">
               <div className="card">
                 <div className="card-title">Daily Attendance (Last 14 Days)</div>
-                <div className="chart-container">
+                {timesheets.length === 0 && <p className="chart-empty">No attendance recorded in the last 14 days.</p>}
+                <div className="chart-container" style={timesheets.length === 0 ? { display: 'none' } : undefined}>
                   <canvas ref={hrAttendanceTrendsRef}></canvas>
                 </div>
               </div>
               <div className="card">
                 <div className="card-title">Attendance by Weekday (Last 4 Weeks)</div>
-                <div className="chart-container">
+                {timesheets.length === 0 && <p className="chart-empty">No attendance recorded in the last 4 weeks.</p>}
+                <div className="chart-container" style={timesheets.length === 0 ? { display: 'none' } : undefined}>
                   <canvas ref={hrAttendanceByDayRef}></canvas>
                 </div>
               </div>
@@ -1189,7 +1191,8 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
             <div>
               <div className="card">
                 <div className="card-title">Late Arrivals by Department</div>
-                <div className="chart-container">
+                {timesheets.length === 0 && <p className="chart-empty">No attendance recorded yet.</p>}
+                <div className="chart-container" style={timesheets.length === 0 ? { display: 'none' } : undefined}>
                   <canvas ref={hrLateArrivalsRef}></canvas>
                 </div>
               </div>
@@ -1779,8 +1782,8 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
 
               <div className="card">
                 <div className="card-title">Attendance Quality (Last 30 Days)</div>
-                {!attendanceQuality.hasData && <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>No check-ins recorded in the last 30 days.</p>}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                {!attendanceQuality.hasData && <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>No check-ins recorded in the last 30 days, so there is nothing to measure yet.</p>}
+                {attendanceQuality.hasData && <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                   <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: '6px' }}>
                       <span>Punctuality Rate</span><strong>{attendanceQuality.punctual}%</strong>
@@ -1805,7 +1808,7 @@ const HRApp = ({ currentModule, setCurrentModule, searchQuery }) => {
                       <div style={{ width: `${attendanceQuality.absent}%`, height: '100%', backgroundColor: 'hsl(var(--danger))' }}></div>
                     </div>
                   </div>
-                </div>
+                </div>}
               </div>
             </div>
             

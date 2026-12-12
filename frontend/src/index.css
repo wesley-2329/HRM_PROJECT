@@ -3781,3 +3781,14 @@ body.data-loading .module-viewport td * { visibility: hidden; }
 
 /* Tab strips that scroll sideways: tabs keep their full label width (Safari otherwise shrinks flex buttons and clips the text) */
 :is([style*="overflow-x: auto"], [style*="overflow-x: scroll"], [style*="overflow: auto"]) > :is(button, a, .btn) { flex-shrink: 0; }
+
+/* Empty state shown in place of a chart that has no data yet */
+.chart-empty {
+  margin: 8px 0 4px;
+  padding: 20px 16px;
+  border: 1px dashed hsl(var(--border));
+  border-radius: 10px;
+  text-align: center;
+  font-size: 0.85rem;
+  color: hsl(var(--muted-foreground, var(--text-secondary)));
+}

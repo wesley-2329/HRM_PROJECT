@@ -86,7 +86,15 @@ router.post('/', protect, adminOnly, async (req, res, next) => {
     }
 
     // Automatic calculation logic
-    const curCtcVal = currentCtc || 50000; // default benchmark fallback
+    // Current CTC: as entered, else the employee's latest payroll salary structure. Never invented.
+    let curCtcVal = Number(currentCtc) || 0;
+    if (!curCtcVal) {
+      const latest = await require('../models/SalaryStructure').findOne({ employeeId: emp.id }).sort({ effectiveFrom: -1 }).lean();
+      curCtcVal = Number(latest?.ctcAnnual) || 0;
+    }
+    if (!curCtcVal) {
+      return res.status(400).json({ message: 'Enter the current CTC (no salary structure is set up for this employee yet).' });
+    }
     const incAmount = revisedCtc - curCtcVal;
     const incPercentage = Math.round((incAmount / curCtcVal) * 100) || 0;
 

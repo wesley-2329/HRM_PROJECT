@@ -240,15 +240,23 @@ const PerformanceModule = ({ searchQuery = '' }) => {
       if (chartInstances.current[key]) chartInstances.current[key].destroy();
     });
 
-    // 1. Rating Distribution Chart
+    // Charts are drawn only from saved reviews and increments (they used to show invented numbers).
+    const reviews = Array.isArray(annualReviews) ? annualReviews : [];
+    const rating = r => Number(r.calibrationFinalRating ?? r.finalRating) || 0;
+
+    // 1. Rating Distribution Chart: completed annual reviews by performance category
     const ctxDist = distChartRef.current?.getContext('2d');
     if (ctxDist) {
+      const buckets = [
+        ['Outstanding (5.0)', v => v >= 5], ['Exceeds (4.0-4.9)', v => v >= 4 && v < 5], ['Meets (3.0-3.9)', v => v >= 3 && v < 4],
+        ['Needs Imp (2.0-2.9)', v => v >= 2 && v < 3], ['Unsatisfactory (<2.0)', v => v > 0 && v < 2]
+      ];
       chartInstances.current.dist = new window.Chart(ctxDist, {
         type: 'doughnut',
         data: {
-          labels: ['Outstanding (5.0)', 'Exceeds (4.0-4.9)', 'Meets (3.0-3.9)', 'Needs Imp (2.0-2.9)', 'Unsatisfactory (<2.0)'],
+          labels: buckets.map(b => b[0]),
           datasets: [{
-            data: [5, 12, 8, 2, 1],
+            data: buckets.map(([, test]) => reviews.filter(r => test(rating(r))).length),
             backgroundColor: ['#10b981', '#3b82f6', '#8b5cf6', '#f59e0b', '#ef4444']
           }]
         },
@@ -256,34 +264,45 @@ const PerformanceModule = ({ searchQuery = '' }) => {
       });
     }
 
-    // 2. Department Average Score Chart
+    // 2. Department Average Score Chart: average final rating per department, as a percentage of 5
     const ctxDept = deptChartRef.current?.getContext('2d');
     if (ctxDept) {
+      const byDept = {};
+      reviews.forEach(r => { const d = r.department || 'Unassigned'; const v = rating(r); if (!v) return; (byDept[d] = byDept[d] || []).push(v); });
+      const depts = Object.keys(byDept).sort();
       chartInstances.current.dept = new window.Chart(ctxDept, {
         type: 'bar',
         data: {
-          labels: ['Engineering', 'HR', 'Finance', 'Marketing', 'Design'],
+          labels: depts,
           datasets: [{
             label: 'Avg Performance Score (%)',
-            data: [88, 85, 84, 87, 90],
+            data: depts.map(d => Math.round(byDept[d].reduce((a, b) => a + b, 0) / byDept[d].length / 5 * 100)),
             backgroundColor: 'hsl(230, 80%, 55%)',
             borderRadius: 6
           }]
         },
-        options: { responsive: true, maintainAspectRatio: false, scales: { y: { min: 50, max: 100 } } }
+        options: { responsive: true, maintainAspectRatio: false, scales: { y: { min: 0, max: 100 } } }
       });
     }
 
-    // 3. Increment Trend Chart
+    // 3. Increment Trend Chart: average approved/recommended increment % by year
     const ctxTrend = trendChartRef.current?.getContext('2d');
     if (ctxTrend) {
+      const byYear = {};
+      (Array.isArray(increments) ? increments : []).forEach(x => {
+        const pct = Number(x.incrementPercentage);
+        const year = String(x.effectiveDate || x.createdAt || '').slice(0, 4);
+        if (!pct || !/^\d{4}$/.test(year)) return;
+        (byYear[year] = byYear[year] || []).push(pct);
+      });
+      const years = Object.keys(byYear).sort();
       chartInstances.current.trend = new window.Chart(ctxTrend, {
         type: 'line',
         data: {
-          labels: ['2023', '2024', '2025', '2026'],
+          labels: years,
           datasets: [{
             label: 'Avg Increment %',
-            data: [9.5, 10.2, 11.0, 12.5],
+            data: years.map(y => Math.round(byYear[y].reduce((a, b) => a + b, 0) / byYear[y].length * 10) / 10),
             borderColor: '#10b981',
             backgroundColor: 'rgba(16, 185, 129, 0.15)',
             fill: true,
@@ -293,7 +312,7 @@ const PerformanceModule = ({ searchQuery = '' }) => {
         options: { responsive: true, maintainAspectRatio: false }
       });
     }
-  }, [activeTab]);
+  }, [activeTab, annualReviews, increments]);
 
   // Handlers
   const handleCreateCycle = async (e) => {

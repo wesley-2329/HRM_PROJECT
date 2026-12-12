@@ -107,7 +107,7 @@ const EngagementModule = ({ searchQuery = '' }) => {
         user?.role === 'hr' ? api.get('/engagement/audit') : Promise.resolve({ data: [] }) // audit trail is HR only
       ]);
 
-      if (dashRes.status === 'fulfilled') setDashboardMetrics(dashRes.value.data);
+      if (dashRes.status === 'fulfilled' && dashRes.value.data && !Array.isArray(dashRes.value.data)) setDashboardMetrics(prev => ({ ...prev, ...dashRes.value.data }));
       if (sugRes.status === 'fulfilled') setSuggestions(sugRes.value.data);
       if (grvRes.status === 'fulfilled') setGrievances(grvRes.value.data);
       if (hdRes.status === 'fulfilled') setTickets(hdRes.value.data);

@@ -896,38 +896,7 @@ const EmployeeApp = ({ currentModule, setCurrentModule }) => {
       }
     }
 
-    if (currentModule === 'emp-learning') {
-      const ctxLine = empLearningLineRef.current?.getContext('2d');
-      if (ctxLine) {
-        chartsInstanceRef.current.learningLine = new window.Chart(ctxLine, {
-          type: 'line',
-          data: {
-            labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug'],
-            datasets: [{
-              label: 'Course Completion Progress (%)',
-              data: [10, 25, 40, 55, 68, 75, 88, 95],
-              borderColor: themeColor('--chart-1'),
-              tension: 0.2,
-              fill: false
-            }]
-          },
-          options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            scales: {
-              y: {
-                reverse: true, // Inverted Y-axis
-                min: 0,
-                max: 100,
-                ticks: {
-                  callback: function (value) { return value + "%" }
-                }
-              }
-            }
-          }
-        });
-      }
-    }
+    // (Removed: a 'Course Completion Progress' chart with invented monthly numbers; it had no canvas on the page.)
   }, [currentModule, attSubTab, timesheets]);
 
   // Trigger count-up and module entry animations
@@ -1821,7 +1790,8 @@ const EmployeeApp = ({ currentModule, setCurrentModule }) => {
 
                 <div className="card" style={{ marginBottom: 0 }}>
                   <div className="card-title">Working Hours Trend (Last 7 Days)</div>
-                  <div className="chart-container">
+                  {!timesheets.some(t => t.empId === user?.id) && <p className="chart-empty">No working hours recorded yet. Punch in to start tracking.</p>}
+                  <div className="chart-container" style={!timesheets.some(t => t.empId === user?.id) ? { display: 'none' } : undefined}>
                     <canvas ref={empHoursLineRef}></canvas>
                   </div>
                 </div>

@@ -17,9 +17,31 @@ export const themeColor = (name, alpha = 1, fallback = '#4f46e5') => () => toRgb
 // themeColors(['--chart-1', '--chart-2']) -> per-slice colours for pie/doughnut charts
 export const themeColors = (names, alpha = 1) => (ctx) => toRgba(readVar(names[ctx.dataIndex % names.length]) || '#4f46e5', alpha);
 
+// One empty state for every chart in the app: when all data points are missing or zero,
+// the canvas says so instead of showing empty axes.
+const emptyStatePlugin = {
+  id: 'hrorbitEmptyState',
+  afterDraw(chart) {
+    const values = (chart.data?.datasets || []).flatMap(d => (d.data || []).map(v => (typeof v === 'object' && v !== null ? v.y : v)));
+    if (values.some(v => Number(v) > 0)) return;
+    const { ctx, width, height } = chart;
+    ctx.save();
+    ctx.clearRect(0, 0, width, height);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = "500 13px 'Inter', sans-serif";
+    ctx.fillStyle = readVar('--chart-text') || '#64748b';
+    ctx.fillText('No data yet', width / 2, height / 2);
+    ctx.restore();
+  }
+};
+
 const applyDefaults = () => {
   const Chart = window.Chart;
   if (!Chart?.defaults) return;
+  if (Chart.register && !Chart.registry?.plugins?.get?.('hrorbitEmptyState')) {
+    try { Chart.register(emptyStatePlugin); } catch { /* older Chart.js: skip the empty-state text */ }
+  }
   Chart.defaults.font.family = "'Inter', sans-serif";
   Chart.defaults.color = readVar('--chart-text') || '#64748b';
   Chart.defaults.borderColor = readVar('--chart-grid') || '#e2e8f0';
