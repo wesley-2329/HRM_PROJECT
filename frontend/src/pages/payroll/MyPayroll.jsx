@@ -91,12 +91,11 @@ const MyPayroll = () => {
           ) : (
             <div className="table-responsive">
               <table className="custom-table">
-                <thead><tr><th>Month</th><th style={{ textAlign: 'right' }}>Gross</th><th style={{ textAlign: 'right' }}>Net paid</th><th>Actions</th></tr></thead>
+                <thead><tr><th>Month</th><th style={{ textAlign: 'right' }}>Net paid</th><th>Actions</th></tr></thead>
                 <tbody>
                   {payslips.map(p => (
                     <tr key={p._id}>
                       <td>{monthLabel(p.month)}</td>
-                      <td style={{ textAlign: 'right' }}>{inr(p.gross)}</td>
                       <td style={{ textAlign: 'right', fontWeight: 700 }}>{inr(p.net)}</td>
                       <td style={{ whiteSpace: 'nowrap' }}>
                         <button className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '0.8rem', marginRight: 6 }} onClick={() => setOpen(p)}>View</button>

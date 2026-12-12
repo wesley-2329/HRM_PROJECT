@@ -210,7 +210,7 @@ const RunsTab = () => {
                     <td style={{ textAlign: 'right' }}>{inr(x.gross)}</td>
                     <td style={{ textAlign: 'right' }}>{inr(x.totalDeductions)}</td>
                     <td style={{ textAlign: 'right', fontWeight: 700 }}>{inr(x.net)}</td>
-                    <td style={{ maxWidth: 260, fontSize: '0.8rem' }}>{(x.warnings || []).map(w => <div key={w} style={{ color: 'hsl(var(--warning))' }}>{w}</div>)}{x.inputs?.note}</td>
+                    <td style={{ maxWidth: 260, minWidth: 180, fontSize: '0.8rem', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{(x.warnings || []).map(w => <div key={w} style={{ color: 'hsl(var(--warning))' }}>{w}</div>)}{x.inputs?.note}</td>
                     <td style={{ whiteSpace: 'nowrap' }}>
                       <button className="btn btn-secondary" style={{ ...small, marginRight: 6 }} onClick={() => setViewing(x)}>Payslip</button>
                       {editable && <button className="btn btn-secondary" style={small} onClick={() => setEditing({ ...x, inputs: { lopDays: 0, bonus: 0, arrears: 0, reimbursement: 0, otherDeductions: 0, otherDeductionsLabel: '', note: '', ...(x.inputs || {}), tdsOverride: x.inputs?.tdsOverride ?? '' } })}>Adjust</button>}
@@ -404,20 +404,21 @@ const StructuresTab = () => {
               </div>
             </div>
 
-            <table className="custom-table" style={{ marginTop: 12 }}>
-              <thead><tr><th>Component</th><th>Monthly (₹)</th><th title="Basic, DA and retaining allowance count as wages for PF">PF wage</th><th></th></tr></thead>
-              <tbody>
-                {form.components.map((c, i) => (
-                  <tr key={i}>
-                    <td><input className="form-control" aria-label="Component name" value={c.name} onChange={e => setComp(i, 'name', e.target.value)} /></td>
-                    <td><input className="form-control" aria-label="Monthly amount" type="number" min="0" value={c.monthly} onChange={e => setComp(i, 'monthly', e.target.value)} /></td>
-                    <td style={{ textAlign: 'center' }}><input type="checkbox" aria-label="Counts as PF wage" checked={!!c.pfWage} onChange={e => setComp(i, 'pfWage', e.target.checked)} /></td>
-                    <td><button type="button" className="btn btn-secondary" style={small} aria-label="Remove component" onClick={() => setForm(f => ({ ...f, components: f.components.filter((_, j) => j !== i) }))}>✕</button></td>
-                  </tr>
-                ))}
-                <tr><td colSpan="4"><button type="button" className="btn btn-secondary" style={small} onClick={() => setForm(f => ({ ...f, components: [...f.components, { name: '', monthly: 0, pfWage: false }] }))}>+ Add component</button></td></tr>
-              </tbody>
-            </table>
+            {/* Grid instead of a table so the inputs keep a usable width inside the modal */}
+            <div style={{ marginTop: 12 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 130px 64px 40px', gap: 8, fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', color: 'hsl(var(--muted-foreground))', padding: '0 2px 6px' }}>
+                <span>Component</span><span>Monthly (₹)</span><span title="Basic, DA and retaining allowance count as wages for PF">PF wage</span><span></span>
+              </div>
+              {form.components.map((c, i) => (
+                <div key={i} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 130px 64px 40px', gap: 8, alignItems: 'center', marginBottom: 8 }}>
+                  <input className="form-control" aria-label="Component name" value={c.name} onChange={e => setComp(i, 'name', e.target.value)} placeholder="e.g. Conveyance" />
+                  <input className="form-control" aria-label="Monthly amount" type="number" min="0" value={c.monthly} onChange={e => setComp(i, 'monthly', e.target.value)} />
+                  <input type="checkbox" aria-label="Counts as PF wage" checked={!!c.pfWage} onChange={e => setComp(i, 'pfWage', e.target.checked)} style={{ justifySelf: 'center', width: 18, height: 18 }} />
+                  <button type="button" className="btn btn-secondary" style={small} aria-label="Remove component" onClick={() => setForm(f => ({ ...f, components: f.components.filter((_, j) => j !== i) }))}>✕</button>
+                </div>
+              ))}
+              <button type="button" className="btn btn-secondary" style={small} onClick={() => setForm(f => ({ ...f, components: [...f.components, { name: '', monthly: 0, pfWage: false }] }))}>+ Add component</button>
+            </div>
             <p style={{ fontSize: '0.85rem' }}>
               Monthly gross <strong>{inr(gross)}</strong> · Annual {inr(gross * 12)}
               {gross > 0 && basicShare < 50 && <span style={{ color: 'hsl(var(--warning))' }}> · Wage components are {basicShare}% of gross; the labour codes expect at least 50%.</span>}
