@@ -124,18 +124,10 @@ Vite will automatically proxy requests to `/api` directly to your backend on por
 
 ## Sandbox Login Credentials
 
-Once the servers are running, log in with the following default credentials to access the system:
+Login passwords are **not** kept in this repository. Ask the project owner for the HR and employee test logins, or set your own in `backend/.env.demo` (`DEMO_HR_PASSWORD`, `DEMO_EMPLOYEE_PASSWORD`, git-ignored) for the demo database.
 
-### HR Director Portal
-- **Email**: `hr@company.com`
-- **Password**: `admin123`
-- **Role**: Select **HR Portal** on the login card.
+- **HR Portal**: select **HR Portal** on the login card.
+- **Employee Portal**: select **Employee Portal** on the login card.
+- **Registration**: new accounts from **Create an account** wait for HR approval (Employee Management → Registrations waiting for approval). Set `REGISTRATION_MODE=open` to approve sign-ups instantly on a demo site.
 
-### Employee Portal
-- **Email**: `employee@company.com`
-- **Password**: `employee123`
-- **Role**: Select **Employee Portal** on the login card.
-- **Registration Option**: You can also register a new account. Click on the **Create an account** link in the Employee Portal section of the login gateway to sign up. Once submitted, it is automatically approved and ready to log in.
-
-> These passwords are for the live (`hrorbit`) database. When the app shows the **DEMO DATA** badge (Preview, or a local backend on `hrorbit_demo`), use `DEMO_HR_PASSWORD` / `DEMO_EMPLOYEE_PASSWORD` from `backend/.env.demo` instead.
-# HRM_PROJECT
+> Passwords that were previously listed here have been public; change them on the live database.
