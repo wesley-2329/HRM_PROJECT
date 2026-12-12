@@ -11,6 +11,9 @@ const PayrollRun = require('../models/PayrollRun');
 const PayrollEntry = require('../models/PayrollEntry');
 const { protect, adminOnly } = require('../middleware/auth');
 const { calculateEntry, isValidMonth, DEFAULT_RULES } = require('../services/payroll/calc');
+const { monthlyTds, financialYear, taxRuleFor, annualTax, allowedDeductions, DEFAULT_TAX_RULES } = require('../services/payroll/tax');
+const TaxRule = require('../models/TaxRule');
+const TaxDeclaration = require('../models/TaxDeclaration');
 const { validate } = require('../utils/validators');
 
 const actor = (req) => req.user?.name || req.user?.email || 'HR';
@@ -140,7 +143,7 @@ router.post('/structures', protect, adminOnly, async (req, res, next) => {
       ctcAnnual: Number(b.ctcAnnual) || 0, components,
       pfApplicable: b.pfApplicable !== false, pfOnActual: !!b.pfOnActual, esiApplicable: b.esiApplicable !== false,
       ptState: String(b.ptState || '').trim(), lwfState: String(b.lwfState || '').trim(),
-      tdsMonthly: tds, remarks: String(b.remarks || '').slice(0, 500), createdBy: actor(req)
+      tdsMonthly: tds, tdsMode: b.tdsMode === 'auto' ? 'auto' : 'manual', remarks: String(b.remarks || '').slice(0, 500), createdBy: actor(req)
     };
     // Locked months are history: a version may not start in or before a locked month.
     const locked = await PayrollRun.findOne({ status: 'Locked', month: { $gte: doc.effectiveFrom } }).select('month').lean();
@@ -175,7 +178,52 @@ router.put('/profiles/:employeeId', protect, adminOnly, async (req, res, next) =
 
 const ENTRY_INPUTS = ['lopDays', 'bonus', 'arrears', 'reimbursement', 'otherDeductions'];
 
-const calcFor = (entryInputs, structure, month, rules) => calculateEntry({ month, structure, inputs: entryInputs || {}, rules });
+const ensureTaxRules = async () => {
+  if (await TaxRule.countDocuments() === 0) await TaxRule.insertMany(DEFAULT_TAX_RULES.map(r => ({ ...r, createdBy: 'system default' })));
+};
+const loadTaxRules = async () => { await ensureTaxRules(); return TaxRule.find({ active: true }).lean(); };
+
+// Salary, PF, PT and TDS already paid to this employee earlier in the same financial year
+const yearToDate = async (employeeId, month, excludeRunId) => {
+  const fy = financialYear(month);
+  const earlier = await PayrollEntry.find({ employeeId, month: { $gte: fy.start, $lt: month }, ...(excludeRunId ? { runId: { $ne: excludeRunId } } : {}) })
+    .select('gross deductions').lean();
+  const pick = (e, code) => (e.deductions || []).filter(d => d.code === code).reduce((t, d) => t + (d.amount || 0), 0);
+  return {
+    gross: earlier.reduce((t, e) => t + (e.gross || 0), 0),
+    tds: earlier.reduce((t, e) => t + pick(e, 'TDS'), 0),
+    pt: earlier.reduce((t, e) => t + pick(e, 'PT'), 0)
+  };
+};
+
+// Calculate one entry. With tdsMode 'auto' (and no TDS typed for this month) the TDS comes from the tax engine.
+const calcFor = async (entryInputs, structure, month, rules, ctx = {}) => {
+  const inputs = { ...(entryInputs || {}) };
+  const typed = inputs.tdsOverride !== undefined && inputs.tdsOverride !== null && inputs.tdsOverride !== '';
+  if (structure?.tdsMode !== 'auto' || typed) {
+    const result = calculateEntry({ month, structure, inputs, rules });
+    return { ...result, tdsSource: typed ? 'override' : (Number(structure?.tdsMonthly) > 0 ? 'manual' : 'none'), taxProjection: null };
+  }
+  // First pass without TDS to get this month's gross and PT, then the tax engine, then the final pass.
+  const first = calculateEntry({ month, structure: { ...structure, tdsMonthly: 0 }, inputs, rules });
+  const regime = ctx.profile?.taxRegime === 'old' ? 'old' : 'new';
+  const rule = taxRuleFor(ctx.taxRules || [], regime, month);
+  const fixedMonthlyGross = (structure.components || []).reduce((t, c) => t + (Number(c.monthly) || 0), 0);
+  const ytd = ctx.ytd || { gross: 0, tds: 0, pt: 0 };
+  const pt = (first.deductions.find(d => d.code === 'PT') || {}).amount || 0;
+  const tax = monthlyTds({ month, currentGross: first.gross, fixedMonthlyGross, currentPt: pt, ytd, declaration: ctx.declaration || {}, rule });
+  const result = calculateEntry({ month, structure: { ...structure, tdsMonthly: 0 }, inputs: { ...inputs, tdsOverride: tax.tds }, rules });
+  return { ...result, warnings: [...result.warnings, ...(tax.warning ? [tax.warning] : []), ...(tax.warnings || [])], tdsSource: 'auto', taxProjection: tax.projection || null };
+};
+
+const taxContext = async (employeeId, month, runId, profile, taxRules) => {
+  const fy = financialYear(month).label;
+  const [ytd, declaration] = await Promise.all([
+    yearToDate(employeeId, month, runId),
+    TaxDeclaration.findOne({ employeeId, financialYear: fy }).lean()
+  ]);
+  return { ytd, declaration: declaration || {}, profile, taxRules };
+};
 
 const refreshTotals = async (run) => {
   const entries = await PayrollEntry.find({ runId: run._id }).select('gross totalDeductions net employerCost').lean();
@@ -191,6 +239,7 @@ const refreshTotals = async (run) => {
 // (Re)calculate every approved employee for the run's month. Existing HR inputs are kept.
 const calculateRun = async (run) => {
   const rules = await loadRules();
+  const taxRules = await loadTaxRules();
   const employees = await Employee.find({ status: 'Approved' }).select('id name dept designation role joined').lean();
   const profiles = new Map((await PayrollProfile.find().lean()).map(p => [p.employeeId, p]));
   const existing = new Map((await PayrollEntry.find({ runId: run._id }).lean()).map(e => [e.employeeId, e]));
@@ -203,8 +252,9 @@ const calculateRun = async (run) => {
     if (!structure) { skipped.push({ employeeId: emp.id, name: emp.name, reason: 'No salary structure for this month' }); continue; }
     const prev = existing.get(emp.id);
     const inputs = prev?.inputs || {};
-    const result = calcFor(inputs, structure, run.month, rules);
     const p = profiles.get(emp.id) || {};
+    const result = await calcFor(inputs, structure, run.month, rules,
+      structure.tdsMode === 'auto' ? await taxContext(emp.id, run.month, run._id, p, taxRules) : {});
     await PayrollEntry.findOneAndUpdate(
       { runId: run._id, employeeId: emp.id },
       {
@@ -298,7 +348,9 @@ router.put('/runs/:id/entries/:entryId', protect, adminOnly, async (req, res, ne
 
     const structure = await SalaryStructure.findById(entry.structureId).lean();
     if (!structure) return bad(res, 'The salary structure for this entry no longer exists. Recalculate the run.', 409);
-    const result = calcFor(inputs, structure, run.month, await loadRules());
+    const profile = await PayrollProfile.findOne({ employeeId: entry.employeeId }).lean();
+    const ctx = structure.tdsMode === 'auto' ? await taxContext(entry.employeeId, run.month, run._id, profile, await loadTaxRules()) : {};
+    const result = await calcFor(inputs, structure, run.month, await loadRules(), ctx);
     Object.assign(entry, { inputs, ...result });
     await entry.save();
     await refreshTotals(run);
@@ -400,6 +452,81 @@ router.get('/runs/:id/export/:kind', protect, adminOnly, async (req, res, next) 
     }
     return bad(res, 'Unknown export. Use register, bank or statutory.', 404);
   } catch (e) { next(e); }
+});
+
+// ---------- Income tax: rules, declarations, annual statement ----------
+
+router.get('/tax-rules', protect, adminOnly, async (req, res, next) => {
+  try { await ensureTaxRules(); res.json(await TaxRule.find().sort({ regime: 1, effectiveFrom: -1 }).lean()); } catch (e) { next(e); }
+});
+
+const DECL_FIELDS = ['sec80C', 'sec80D', 'sec80CCD1B', 'hraExemption', 'homeLoanInterest', 'otherDeductions', 'previousEmployerIncome', 'previousEmployerTds'];
+const fyParam = (q) => (/^\d{4}-\d{2}$/.test(String(q || '')) ? String(q) : financialYear(thisMonth()).label);
+
+const saveDeclaration = async (req, res, employeeId) => {
+  const b = req.body || {};
+  const fy = fyParam(b.financialYear);
+  const update = { updatedBy: actor(req), remarks: String(b.remarks || '').slice(0, 500) };
+  for (const f of DECL_FIELDS) {
+    if (b[f] === undefined) continue;
+    const v = Number(b[f] === '' ? 0 : b[f]);
+    if (!Number.isFinite(v) || v < 0) return bad(res, `${f} must be an amount of 0 or more.`);
+    update[f] = Math.round(v);
+  }
+  const saved = await TaxDeclaration.findOneAndUpdate({ employeeId, financialYear: fy }, update, { upsert: true, new: true, runValidators: true });
+  return res.json(saved);
+};
+
+router.get('/declarations/:employeeId', protect, adminOnly, async (req, res, next) => {
+  try { res.json(await TaxDeclaration.findOne({ employeeId: req.params.employeeId, financialYear: fyParam(req.query.fy) }).lean()); } catch (e) { next(e); }
+});
+router.put('/declarations/:employeeId', protect, adminOnly, async (req, res, next) => {
+  try {
+    if (!(await Employee.exists({ id: req.params.employeeId }))) return bad(res, 'Employee not found', 404);
+    await saveDeclaration(req, res, req.params.employeeId);
+  } catch (e) { next(e); }
+});
+router.get('/my/declaration', protect, async (req, res, next) => {
+  try { res.json(await TaxDeclaration.findOne({ employeeId: myId(req), financialYear: fyParam(req.query.fy) }).lean()); } catch (e) { next(e); }
+});
+router.put('/my/declaration', protect, async (req, res, next) => {
+  try { await saveDeclaration(req, res, myId(req)); } catch (e) { next(e); }
+});
+
+// Annual statement for one employee and financial year: the data for Form 16 Part B (salary, deductions,
+// tax, TDS by month). Built only from locked months. Form 16 Part A comes from the TRACES portal.
+const taxStatement = async (employeeId, fy) => {
+  const startYear = Number(fy.slice(0, 4));
+  const locked = await PayrollRun.find({ status: 'Locked', month: { $gte: `${startYear}-04`, $lte: `${startYear + 1}-03` } }).select('_id month').lean();
+  const entries = await PayrollEntry.find({ employeeId, runId: { $in: locked.map(r => r._id) } }).sort({ month: 1 }).lean();
+  const profile = await PayrollProfile.findOne({ employeeId }).lean();
+  const employee = await Employee.findOne({ id: employeeId }).select('id name dept designation').lean();
+  const declaration = (await TaxDeclaration.findOne({ employeeId, financialYear: fy }).lean()) || {};
+  const regime = profile?.taxRegime === 'old' ? 'old' : 'new';
+  const rule = taxRuleFor(await loadTaxRules(), regime, `${startYear}-04`);
+  const sum = (code) => entries.reduce((t, e) => t + (e.deductions || []).filter(d => d.code === code).reduce((a, d) => a + d.amount, 0), 0);
+  const gross = entries.reduce((t, e) => t + (e.gross || 0), 0) + (declaration.previousEmployerIncome || 0);
+  const pt = sum('PT');
+  const deductions = rule ? allowedDeductions(declaration, rule) : { total: 0, lines: [] };
+  const ptDeduction = regime === 'old' ? Math.min(pt, 2500) : 0;
+  const taxable = Math.max(0, gross - (rule?.standardDeduction || 0) - ptDeduction - deductions.total);
+  const tax = rule ? annualTax(taxable, rule) : null;
+  const tdsByMonth = entries.map(e => ({ month: e.month, gross: e.gross, tds: (e.deductions || []).filter(d => d.code === 'TDS').reduce((a, d) => a + d.amount, 0) }));
+  const tdsDeducted = tdsByMonth.reduce((t, m) => t + m.tds, 0) + (declaration.previousEmployerTds || 0);
+  return {
+    financialYear: fy, employee, pan: profile?.pan || '', regime, monthsIncluded: entries.length,
+    grossSalary: gross, previousEmployerIncome: declaration.previousEmployerIncome || 0,
+    standardDeduction: rule?.standardDeduction || 0, professionalTax: pt, ptDeduction, deductions: deductions.lines, deductionsTotal: deductions.total,
+    taxableIncome: taxable, tax, tdsByMonth, tdsDeducted, balance: tax ? tax.total - tdsDeducted : null,
+    note: 'Built from locked payroll months only. Form 16 Part A (TDS deposited) comes from the TRACES portal.'
+  };
+};
+
+router.get('/tax-statement/:employeeId', protect, adminOnly, async (req, res, next) => {
+  try { res.json(await taxStatement(req.params.employeeId, fyParam(req.query.fy))); } catch (e) { next(e); }
+});
+router.get('/my/tax-statement', protect, async (req, res, next) => {
+  try { res.json(await taxStatement(myId(req), fyParam(req.query.fy))); } catch (e) { next(e); }
 });
 
 // ---------- Employee self-service (own data only) ----------

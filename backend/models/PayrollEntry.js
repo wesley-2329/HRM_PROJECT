@@ -29,6 +29,8 @@ const PayrollEntrySchema = new mongoose.Schema({
   earnings: [LineSchema], deductions: [LineSchema], employer: [LineSchema],
   fixedGross: Number, gross: Number, pfWages: Number, totalDeductions: Number, net: Number, employerCost: Number,
   warnings: [String],
+  tdsSource: { type: String, enum: ['manual', 'auto', 'override', 'none'], default: 'none' },
+  taxProjection: { type: mongoose.Schema.Types.Mixed, default: null },
   // Snapshot for payslips and bank file
   bank: { bankName: String, accountNumber: String, ifsc: String },
   statutory: { pan: String, uan: String, esiNumber: String }

@@ -17,6 +17,11 @@ Work branch: `release-dec` (not merged to `main`). Each line names the commit so
 | Fake features | Training certificates now recorded by HR with a real score; System Settings save is real | `0162ee0` |
 | UI tests | `npm run test:ui`: login, payroll screens at desktop and phone width, and every module of both portals (52 checks, mocked API, in CI) | `29870a5`, `69124c1` |
 | UI fixes | Payroll table/modal layout; three modules that crashed on missing data (Approval Matrix, Leave policy, Policy Repository) | `29870a5`, `69124c1` |
+| Security | Login lockout (5 failures in 15 min → 15 min wait), security headers, 1 MB body limit, optional `ALLOWED_ORIGINS`; indexes on leave and timesheet | `de49942` |
+| Double submits | Server-side guard: the same POST from the same user within 5 s gets 409 `DUPLICATE_SUBMIT` (`DUPLICATE_GUARD=off` to disable) | `de49942` |
+| Code quality | Frontend lint errors 40 → 0 | `e8b3c5a` |
+| Fake data | Invented chart data removed (performance, learning, attendance quality); charts show "No data yet" | `a42ff9f` |
+| Payroll v2: income tax | TDS engine for both regimes (FY 2026-27 rules as data), employee tax declarations, annual tax statement (Form 16 Part B data), "Calculate from tax rules" option per salary structure; 7 tax unit tests and an API test | this commit |
 | Pricing | Pricing and positioning proposal for management (Claude Doc, shared separately) | n/a |
 
 ## Needs you (cannot be done from code)
@@ -25,12 +30,12 @@ Work branch: `release-dec` (not merged to `main`). Each line names the commit so
 2. **Preview database:** set the Preview-only `MONGODB_URI` in Vercel to the `hrorbit_demo` database, redeploy, then test the preview.
 3. **Security:** make the repo private; change the HR and employee passwords that used to be in `README.md` (they are in the public git history); rotate MongoDB, JWT and Cloudinary secrets.
 4. **Registration:** sign-ups now wait for HR approval. If testers need instant accounts on the preview, set `REGISTRATION_MODE=open` there only.
-5. **Payroll before go-live:** enter PT/LWF slabs for your states; have a CA check the PF/ESI defaults and the September 2026 PF ceiling month; run one month in parallel with the current payroll.
+5. **Payroll before go-live:** enter PT/LWF slabs for your states; have a CA check the PF/ESI defaults, the October 2026 PF ceiling change and the income-tax defaults; run one month in parallel with the current payroll.
 
 ## Next (in order)
 
 1. Retest all bugs on the preview and update the tracker from `BUG_STATUS.csv`; investigate 072 and 073A on the preview.
-2. Shared submit guard (disable while saving, server idempotency) applied across modules; clear the 40 lint errors.
-3. Playwright journeys against the real preview (login, leave, attendance, payroll) once the preview database is fixed.
-5. UI consistency pass (spacing, tables, forms, mobile 375 px, loading/empty/error states).
-6. Multi-company (`companyId`) scoping, then payroll v2 (TDS engine, Form 16).
+2. Playwright journeys against the real preview (login, leave, attendance, payroll) once the preview database is fixed.
+3. Split `HRApp.jsx` and `EmployeeApp.jsx` by module (lowers regression risk; no behaviour change).
+4. Multi-company (`companyId`) scoping before a second client shares one deployment.
+5. Payroll v3: 24Q return file, Form 16 PDF, loans and advances, LOP from attendance.

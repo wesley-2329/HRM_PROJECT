@@ -38,14 +38,14 @@ Method: code review of every backend route file and the main frontend modules, b
 
 - Validation was scattered per screen. A shared rule set now exists (`backend/utils/validators.js`, mirrored in `frontend/src/utils/validators.js`) and is used by registration, employee update and payroll. Remaining forms should move to it.
 - 76 write routes are reachable by any logged-in user (no `adminOnly`). Spot checks of the riskiest (employee update, promotions, increments, PIP, transfers, probation, tasks, meetings, daily reports) found correct in-handler HR/owner checks. The training certificate route above is the exception found.
-- Login has no rate limiting or lockout.
-- 40 lint errors and ~300 warnings in the frontend; most errors are React-compiler rules (functions used before they are declared in effects).
+- Login had no rate limiting or lockout. **Fixed** (`de49942`): 5 failed attempts in 15 minutes lock the account for 15 minutes.
+- 40 lint errors and ~300 warnings in the frontend. **Errors fixed** (`e8b3c5a`); warnings remain (mostly unused variables and React-compiler advice).
 
 ### P2: maintainability and performance
 
 - `HRApp.jsx` and `EmployeeApp.jsx` hold most screens. Every change risks unrelated regressions; split by module (payroll now lives in `pages/payroll/`).
-- Notifications poll every 30 seconds per open tab. At 1,000 users this is ~20 million calls a month. Move to 2 minutes and pause when the tab is hidden, or push via Socket.IO on a server host.
-- Repeated "first click does not save / duplicate rows" bugs came from per-screen submit handling. New code should use a single submit guard (button disabled while saving, server idempotency).
+- Notifications polled every 30 seconds per open tab. **Changed** to 2 minutes, visible tabs only.
+- Repeated "first click does not save / duplicate rows" bugs came from per-screen submit handling. **Server guard added** (`de49942`): identical POSTs within 5 seconds are rejected. Screens should still disable buttons while saving.
 
 ## 3. Bug sheet
 

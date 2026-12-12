@@ -43,6 +43,7 @@ const cleanup = async () => {
   await db.collection('payrollentries').deleteMany({});
   await db.collection('payrollruns').deleteMany({});
   await db.collection('payrollrules').deleteMany({ state: 'Testland' });
+  await db.collection('taxdeclarations').deleteMany({ employeeId: /^P-/ });
 };
 
 before(async () => {
@@ -140,4 +141,44 @@ test('employee sees only their own salary structure', async () => {
   assert.strictEqual(r.status, 200);
   assert.strictEqual(r.data.structure.employeeId, 'P-EMP');
   assert.strictEqual(r.data.profile.accountNumber, 'XXXX9012');
+});
+
+test('automatic TDS, declarations and the annual tax statement', async () => {
+  // P-OTHER moves to automatic TDS from December with a salary of 1,50,000 a month
+  let r = await call('POST', '/api/payroll/structures', hr, { ...structure('P-OTHER', 75000), effectiveFrom: '2026-12', tdsMode: 'auto' });
+  assert.strictEqual(r.status, 201, JSON.stringify(r.data));
+  assert.strictEqual(r.data.tdsMode, 'auto');
+
+  // Employees can only write their own declaration; HR can write anyone's
+  assert.strictEqual((await call('PUT', '/api/payroll/declarations/P-OTHER', other, { sec80C: 1 })).status, 403);
+  assert.strictEqual((await call('PUT', '/api/payroll/my/declaration', other, { sec80C: -5 })).status, 400);
+  r = await call('PUT', '/api/payroll/my/declaration', other, { financialYear: '2026-27', sec80C: 150000 });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.data));
+  assert.strictEqual((await call('GET', '/api/payroll/declarations/P-OTHER?fy=2026-27', hr)).data.sec80C, 150000);
+  assert.strictEqual((await call('GET', '/api/payroll/my/declaration?fy=2026-27', emp)).data, null, 'no leakage of another declaration');
+
+  r = await call('POST', '/api/payroll/runs', hr, { month: '2026-12' });
+  assert.strictEqual(r.status, 201, JSON.stringify(r.data));
+  const runId = r.data._id;
+  const entry = (await call('GET', `/api/payroll/runs/${runId}`, hr)).data.entries.find(e => e.employeeId === 'P-OTHER');
+  assert.strictEqual(entry.tdsSource, 'auto');
+  assert.strictEqual(entry.taxProjection.regime, 'new');
+  assert.strictEqual(entry.taxProjection.monthsLeft, 4);
+  // Projected: 20,000 (November) + 1,50,000 x 4 = 6,20,000 -> below 12 lakh -> no tax (80C is ignored in the new regime)
+  assert.strictEqual(entry.taxProjection.projectedGross, 620000);
+  assert.strictEqual(entry.deductions.find(d => d.code === 'TDS')?.amount || 0, 0);
+
+  // A typed TDS amount still wins over the automatic one
+  r = await call('PUT', `/api/payroll/runs/${runId}/entries/${entry._id}`, hr, { tdsOverride: 1000 });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.data));
+  assert.strictEqual(r.data.entry.tdsSource, 'override');
+  assert.strictEqual(r.data.entry.deductions.find(d => d.code === 'TDS').amount, 1000);
+
+  // Tax statement counts only locked months: December is not locked yet, November was reopened
+  r = await call('GET', '/api/payroll/my/tax-statement?fy=2026-27', other);
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.data.employee.id, 'P-OTHER');
+  assert.strictEqual(r.data.monthsIncluded, 0);
+  assert.strictEqual((await call('GET', '/api/payroll/tax-statement/P-OTHER', emp)).status, 403);
+  await call('DELETE', `/api/payroll/runs/${runId}`, hr);
 });

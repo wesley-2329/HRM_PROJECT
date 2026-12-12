@@ -4,6 +4,7 @@ import { useToast } from '../../components/Toast';
 import { useConfirm } from '../../components/ConfirmDialog';
 import Modal from '../../components/Modal';
 import PayslipView from './PayslipView';
+import { TaxProjection } from './TaxPanels';
 import { inr, monthLabel, currentMonth, STATUS_BADGE, downloadPayslipPdf } from './payrollUtils';
 import { validate } from '../../utils/validators';
 
@@ -208,7 +209,7 @@ const RunsTab = () => {
                     <td><strong>{x.employeeName}</strong><br /><span style={{ ...muted, fontSize: '0.8rem' }}>{x.employeeId} · {x.dept}</span></td>
                     <td>{x.payableDays}/{x.totalDays}{x.lopDays ? <span className="badge badge-warning" style={{ marginLeft: 6 }}>LOP {x.lopDays}</span> : null}</td>
                     <td style={{ textAlign: 'right' }}>{inr(x.gross)}</td>
-                    <td style={{ textAlign: 'right' }}>{inr(x.totalDeductions)}</td>
+                    <td style={{ textAlign: 'right' }}>{inr(x.totalDeductions)}{x.tdsSource === 'auto' && <><br /><span style={{ ...muted, fontSize: '0.75rem' }}>TDS calculated</span></>}</td>
                     <td style={{ textAlign: 'right', fontWeight: 700 }}>{inr(x.net)}</td>
                     <td style={{ maxWidth: 260, minWidth: 180, fontSize: '0.8rem', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{(x.warnings || []).map(w => <div key={w} style={{ color: 'hsl(var(--warning))' }}>{w}</div>)}{x.inputs?.note}</td>
                     <td style={{ whiteSpace: 'nowrap' }}>
@@ -245,6 +246,7 @@ const RunsTab = () => {
                 </div>
               ))}
             </div>
+            {editing.taxProjection && <TaxProjection p={editing.taxProjection} />}
             <div className="form-group" style={{ marginTop: 12 }}>
               <label htmlFor="adj-label">Other deductions label</label>
               <input id="adj-label" className="form-control" maxLength={60} value={editing.inputs.otherDeductionsLabel} onChange={e => setEditing(p => ({ ...p, inputs: { ...p.inputs, otherDeductionsLabel: e.target.value } }))} placeholder="e.g. Salary advance recovery" />
@@ -326,7 +328,7 @@ const StructuresTab = () => {
       ctcAnnual: s?.ctcAnnual || '',
       components: s ? s.components.map(c => ({ name: c.name, monthly: c.monthly, pfWage: !!c.pfWage })) : blankComponents(0),
       pfApplicable: s ? s.pfApplicable : true, pfOnActual: !!s?.pfOnActual, esiApplicable: s ? s.esiApplicable : true,
-      ptState: s?.ptState || p.workState || '', lwfState: s?.lwfState || '', tdsMonthly: s?.tdsMonthly || 0,
+      ptState: s?.ptState || p.workState || '', lwfState: s?.lwfState || '', tdsMonthly: s?.tdsMonthly || 0, tdsMode: s?.tdsMode || 'manual',
       profile: { pan: p.pan || '', uan: p.uan || '', esiNumber: p.esiNumber || '', bankName: p.bankName || '', accountNumber: p.accountNumber || '', ifsc: p.ifsc || '', workState: p.workState || '', taxRegime: p.taxRegime || 'new' }
     });
   };
@@ -347,7 +349,7 @@ const StructuresTab = () => {
         employeeId: form.employee.id, effectiveFrom: form.effectiveFrom, ctcAnnual: Number(form.ctcAnnual) || 0,
         components: form.components.filter(c => String(c.name).trim()).map(c => ({ ...c, monthly: Number(c.monthly) || 0 })),
         pfApplicable: form.pfApplicable, pfOnActual: form.pfOnActual, esiApplicable: form.esiApplicable,
-        ptState: form.ptState, lwfState: form.lwfState, tdsMonthly: Number(form.tdsMonthly) || 0
+        ptState: form.ptState, lwfState: form.lwfState, tdsMonthly: Number(form.tdsMonthly) || 0, tdsMode: form.tdsMode
       });
       await api.put(`/payroll/profiles/${form.employee.id}`, { ...p, workState: p.workState || form.ptState });
       showToast(`Salary saved for ${form.employee.name} from ${monthLabel(form.effectiveFrom)}.`, 'success');
@@ -432,7 +434,14 @@ const StructuresTab = () => {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12 }}>
               <div className="form-group" style={{ marginBottom: 0 }}><label htmlFor="st-pt">PT state</label><input id="st-pt" className="form-control" value={form.ptState} onChange={e => setForm(f => ({ ...f, ptState: e.target.value }))} placeholder="e.g. Tamil Nadu" /></div>
               <div className="form-group" style={{ marginBottom: 0 }}><label htmlFor="st-lwf">LWF state</label><input id="st-lwf" className="form-control" value={form.lwfState} onChange={e => setForm(f => ({ ...f, lwfState: e.target.value }))} /></div>
-              <div className="form-group" style={{ marginBottom: 0 }}><label htmlFor="st-tds">Monthly TDS (₹)</label><input id="st-tds" type="number" min="0" className="form-control" value={form.tdsMonthly} onChange={e => setForm(f => ({ ...f, tdsMonthly: e.target.value }))} /></div>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label htmlFor="st-tdsmode">TDS (income tax)</label>
+                <select id="st-tdsmode" className="form-control" value={form.tdsMode} onChange={e => setForm(f => ({ ...f, tdsMode: e.target.value }))}>
+                  <option value="manual">Fixed amount each month</option>
+                  <option value="auto">Calculate from tax rules</option>
+                </select>
+              </div>
+              {form.tdsMode === 'manual' && <div className="form-group" style={{ marginBottom: 0 }}><label htmlFor="st-tds">Monthly TDS (₹)</label><input id="st-tds" type="number" min="0" className="form-control" value={form.tdsMonthly} onChange={e => setForm(f => ({ ...f, tdsMonthly: e.target.value }))} /></div>}
             </div>
 
             <div className="card-title" style={{ marginTop: 16, fontSize: '0.95rem' }}>Statutory and bank details</div>

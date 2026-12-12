@@ -1,10 +1,10 @@
-# Payroll v1: specification and assumptions
+# Payroll: specification and assumptions (v1 + v2 income tax)
 
 ## Scope
 
 | In v1 | Not yet (v2+) |
 |---|---|
-| Salary structures per employee, versioned by effective month | Income-tax engine (slabs, regimes, declarations, Form 16, 24Q) |
+| Salary structures per employee, versioned by effective month | Form 24Q return file and Form 16 PDF in the government format |
 | Statutory details: PAN, UAN, ESI number, bank account, IFSC, state, tax regime | Loans and advances with recovery schedules |
 | Monthly run: Calculate → Approve → Lock, Reopen with reason | Off-cycle runs, full-and-final payroll link |
 | Loss of pay, bonus, arrears, reimbursement, other deductions, TDS per month | Automatic loss-of-pay from attendance (HR enters LOP days) |
@@ -20,7 +20,7 @@
   - Ceiling ₹15,000 until September 2026 and ₹25,000 from **October 2026** (EPFO notification dated 17 Sep 2026). **Confirm the September 2026 treatment with a CA**; change the rule's month in Statutory Rules if needed.
 - **ESI:** applies when the employee's fixed monthly gross ≤ ₹21,000. Employee 0.75%, employer 3.25% of gross earned that month, rounded **up** to the rupee.
 - **PT and LWF:** no state values are built in. HR enters slabs per state (Payroll Hub → Statutory Rules), optionally limited to certain months (half-yearly states) and with a February amount. Salaries pick a PT state; a missing state shows a warning on the entry.
-- **TDS:** a monthly amount on the salary structure, overridable per month. No tax calculation in v1.
+- **TDS:** each salary structure chooses *Fixed amount each month* (v1 behaviour) or *Calculate from tax rules* (v2). A TDS amount typed on a month's entry always wins. See "Income tax (v2)" below.
 - **Labour codes:** a warning (not a block) when wage components are under 50% of gross.
 
 ## Rules and history
@@ -34,8 +34,22 @@
 - All `/api/payroll` management routes are HR-only.
 - Employees: `/api/payroll/my/structure`, `/api/payroll/my/payslips` (own data, locked months only) and `/api/payroll/payslips/:id` (own payslip only; anything else answers 404). Bank account numbers are masked for employees.
 
+## Income tax (v2)
+
+Engine: `backend/services/payroll/tax.js` (pure functions, unit-tested in `test/unit/payroll.tax.test.js` with hand-worked figures).
+
+- **Rules are data** (`TaxRule` collection, seeded on first use from `DEFAULT_TAX_RULES`): slabs, standard deduction, section 87A rebate limit and amount, marginal relief, 4% cess, surcharge tiers, old-regime deduction caps. Each rule has a regime and the first month it applies (`2025-04`). When the Budget changes slabs, add a new rule from the new April; past months keep their old rule.
+- **FY 2026-27 defaults.** Budget 2026 did not change the slabs, so the FY 2025-26 rules apply.
+  - New regime (default): nil up to ₹4 lakh, then 5/10/15/20/25% in ₹4-lakh steps, 30% above ₹24 lakh; ₹75,000 standard deduction; rebate up to ₹60,000 when taxable income is ≤ ₹12 lakh, with marginal relief just above.
+  - Old regime: nil up to ₹2.5 lakh, 5% to ₹5 lakh, 20% to ₹10 lakh, 30% above; ₹50,000 standard deduction; rebate up to ₹12,500 when taxable income is ≤ ₹5 lakh; 80C ≤ ₹1.5 lakh, 80CCD(1B) ≤ ₹50,000, home-loan interest ≤ ₹2 lakh, professional tax ≤ ₹2,500.
+- **Monthly TDS** = (tax on projected annual income − TDS already deducted this year, including a previous employer's) ÷ months left including this one. Projected income = salary paid earlier this year + this month + fixed monthly gross × remaining months + previous employer's salary. The working is stored on the entry (`taxProjection`) and HR sees it under "How TDS was calculated" in the Adjust dialog.
+- **Declarations** (`TaxDeclaration`, one per employee per financial year): employees fill their own in My Payroll; HR can fill anyone's through the API. In the new regime only previous-employer figures count.
+- **Annual tax statement** (`GET /api/payroll/my/tax-statement`, HR: `/tax-statement/:employeeId`): salary, deductions, taxable income, tax and TDS by month, built only from locked months. This is the data for Form 16 Part B; Part A comes from TRACES.
+- **Not covered:** senior-citizen slabs, surcharge marginal relief, other income heads, perquisite valuation, section 89 arrears relief, the 24Q return file. Surcharge cases show a warning to check with a CA.
+
 ## Before the first live payroll
 
 1. Enter PT (and LWF where applicable) slabs for every state you pay in, from the state's official notification.
 2. Check the PF and ESI default rules with your CA.
-3. Run one month in parallel with the current payroll system and match every employee to the rupee.
+3. Have the CA check the income-tax defaults and one employee per regime before switching structures to *Calculate from tax rules*.
+4. Run one month in parallel with the current payroll system and match every employee to the rupee.

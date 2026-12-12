@@ -21,6 +21,8 @@ const SalaryStructureSchema = new mongoose.Schema({
   ptState: { type: String, default: '' },
   lwfState: { type: String, default: '' },
   tdsMonthly: { type: Number, default: 0, min: 0 },
+  // 'auto' = calculated each month from the tax rules and the employee's declaration; 'manual' = tdsMonthly
+  tdsMode: { type: String, enum: ['manual', 'auto'], default: 'manual' },
   remarks: { type: String, default: '' },
   createdBy: { type: String, default: '' }
 }, { timestamps: true });

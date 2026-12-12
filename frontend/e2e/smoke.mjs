@@ -22,6 +22,8 @@ const mock = (user) => (path) => {
   if (path.endsWith('/payroll/runs/r1')) return { run, entries: [entry] };
   if (path.endsWith('/payroll/my/structure')) return { structure: { effectiveFrom: '2026-04', components: [{ code: 'BASIC', name: 'Basic', monthly: 15000, pfWage: true }, { code: 'HRA', name: 'HRA', monthly: 15000 }], pfApplicable: true }, profile: null };
   if (path.endsWith('/payroll/my/payslips')) return [entry];
+  if (path.includes('/payroll/my/declaration')) return { financialYear: '2026-27', sec80C: 150000 };
+  if (path.includes('/payroll/my/tax-statement')) return { financialYear: '2026-27', monthsIncluded: 1, grossSalary: 30000, standardDeduction: 75000, ptDeduction: 0, deductionsTotal: 0, taxableIncome: 0, tax: { total: 0 }, tdsDeducted: 0, tdsByMonth: [{ month: '2026-11', gross: 30000, tds: 0 }], note: 'Built from locked payroll months only.' };
   return null;
 };
 
