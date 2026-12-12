@@ -74,6 +74,26 @@ for (const c of cases) {
     } catch (e) { failed++; console.error(`not ok - ${c.name} @${w}px: ${e.message.split('\n')[0]}`); }
   }
 }
+// Every module of both portals with empty data: none may fall into the error screen
+const hrMods = 'dashboard employee-management org-structure attendance-leave payroll-management document-vault recruitment-ats performance-appraisal training-competency employee-experience hr-budgeting statutory-compliance compliance-calendar exit-management policy-repository approval-matrix action-closure observation-tracker internal-audit hr-audit notification-system reports-analytics settings-profile hr-profile hr-tickets onboarding-workflow'.split(' ');
+const empMods = 'emp-dashboard emp-attendance emp-payroll emp-engagement emp-helpdesk emp-learning emp-meetings emp-notifications emp-pip emp-policies emp-profile emp-reports emp-settings emp-tasks exit-management recruitment statutory-compliance'.split(' ');
+for (const [user, paths] of [[hrUser, hrMods.map(m => '/hr/' + m).concat(['/organization'])], [empUser, empMods.map(m => '/employee/RU1QLTAwMDI/' + m)]]) {
+  for (const path of paths) {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    await page.route('**/api/**', r => { const p = new URL(r.request().url()).pathname; r.fulfill({ status: 200, contentType: 'application/json', headers: { 'X-Data-Source': 'live' }, body: JSON.stringify(p.endsWith('/auth/me') ? user : (r.request().method() === 'GET' ? [] : {})) }); });
+    await page.addInitScript(u => { localStorage.setItem('token', 'mock'); localStorage.setItem('cached_user', JSON.stringify(u)); }, user);
+    try {
+      await page.goto(BASE + path, { waitUntil: 'load', timeout: 20000 });
+      await page.waitForTimeout(1500);
+      const crashed = await page.getByText('Something went wrong').count();
+      assert.ok(!crashed && !errors.length, `${path}: ${crashed ? 'error screen' : ''} ${errors.join(' | ')}`);
+      console.log(`ok - module ${path}`);
+    } catch (e) { failed++; console.error(`not ok - module ${path}: ${e.message.split('\n')[0]}`); }
+    await page.close();
+  }
+}
 await browser.close();
 try { process.kill(-server.pid); } catch { server.kill(); }
 if (failed) { console.error(`${failed} UI check(s) failed`); process.exit(1); }

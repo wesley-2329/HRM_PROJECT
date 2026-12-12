@@ -15,7 +15,7 @@ const LeavePolicySettings = () => {
 
   useEffect(() => {
     api.get('/leaves/settings')
-      .then(res => setForm({ quotas: res.data.quotas, weekendDays: res.data.weekendDays, holidays: res.data.holidays || [] }))
+      .then(res => setForm({ quotas: { Casual: '', Sick: '', Earned: '', ...(res.data?.quotas || {}) }, weekendDays: Array.isArray(res.data?.weekendDays) ? res.data.weekendDays : [0, 6], holidays: Array.isArray(res.data?.holidays) ? res.data.holidays : [] }))
       .catch(() => showToast('Could not load the leave policy.', 'error'));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 

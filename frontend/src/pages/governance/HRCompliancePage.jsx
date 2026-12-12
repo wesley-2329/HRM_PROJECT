@@ -90,7 +90,7 @@ const HRCompliancePage = ({ currentSubModule }) => {
       setAssignments(assignmentsRes.data);
 
       const reportsRes = await api.get('/approval-matrix/reports');
-      setMatrixReports(reportsRes.data);
+      if (reportsRes.data?.summary) setMatrixReports(reportsRes.data); // keep the empty defaults if the shape is unexpected
 
       const deptsRes = await api.get('/org/departments');
       setDepts(deptsRes.data);
@@ -341,7 +341,8 @@ const HRCompliancePage = ({ currentSubModule }) => {
   const fetchReports = async () => {
     try {
       const res = await api.get('/policies/compliance-reports');
-      setReports(res.data);
+      // Merge over the empty defaults so a missing list never crashes the page
+      setReports(prev => ({ ...prev, ...(res.data && typeof res.data === 'object' && !Array.isArray(res.data) ? res.data : {}) }));
     } catch (err) {
       showToast('Error loading compliance reports.', 'error');
     }
