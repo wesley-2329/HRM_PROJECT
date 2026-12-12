@@ -17,8 +17,8 @@ Method: code review of every backend route file and the main frontend modules, b
 
 ### P0: fix before any real client data goes in
 
-1. **Anyone can create an account.** `POST /api/auth/register` is public and sets `status: 'Approved'` immediately. A stranger can register and then read the employee directory and org chart (`/api/employees/public`). For a commercial product, registration must be invite-only or wait for HR approval. *Business decision needed* (it was made auto-approve on purpose for the demo).
-2. **Live passwords are in `README.md`** ("Sandbox Login Credentials") and the repository is public. Anyone can log in to the live site as HR. Make the repo private, change those passwords, move them out of the README.
+1. **Anyone could create an account (fixed: now waits for HR approval).** `POST /api/auth/register` is public and sets `status: 'Approved'` immediately. A stranger can register and then read the employee directory and org chart (`/api/employees/public`). For a commercial product, registration must be invite-only or wait for HR approval. *Business decision needed* (it was made auto-approve on purpose for the demo).
+2. **Live passwords were in `README.md`** (removed; still in git history, so change them) ("Sandbox Login Credentials") and the repository is public. Anyone can log in to the live site as HR. Make the repo private, change those passwords, move them out of the README.
 3. **No company separation (multi-tenancy).** No model carries a company/tenant id. One deployment = one company. A second client needs its own deployment and database until `companyId` scoping is built (see `ARCHITECTURE_FUTURE.md`).
 4. **CI is not running.** The workflow was pushed but GitHub shows no workflows for the repo, which usually means Actions is disabled (Settings → Actions → General → Allow all actions). Until it runs, the database-backed tests (including payroll) are unverified.
 
@@ -31,8 +31,8 @@ Method: code review of every backend route file and the main frontend modules, b
 | `/api/auth/me`, avatar upload | Fell back to sample profiles | **Removed** |
 | Vault document lookup | Served three fake "mock-" documents | **Removed** |
 | HR payroll chart | Hardcoded ₹4.2–5.1 lakh bars | **Replaced** with real run totals |
-| HR "System Settings" form | Shows "Settings saved successfully" but saves nothing | Open |
-| Training "Take Exam & Issue Cert" | No exam exists; employee self-issues a certificate with a fixed score of 90 and a link to a domain that does not exist (`hrorbit.cert.verify`) | Open: needs a real assessment flow or HR-only issuing |
+| HR "System Settings" form | Showed "Settings saved successfully" but saved nothing | **Fixed**: portal name saved and applied |
+| Training "Take Exam & Issue Cert" | No exam existed; employees self-issued a certificate with a fixed score of 90 and a link to a non-existent domain | **Fixed**: HR records the result; certificate only at the pass mark |
 
 ### P1: security and data quality
 
